@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Expensio - 費用報銷助手</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("expensio-theme");
+        var theme = saved === "light" || saved === "dark"
+          ? saved
+          : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css?v=4">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-content">
+        <div class="logo">
+          <span class="logo-icon">📋</span>
+          <div>
+            <h1>Expensio</h1>
+            <p class="subtitle">上傳憑證、填寫明細、一鍵產出 Excel 報表與 PDF 憑證冊</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="theme-toggle-btn" id="themeToggle" aria-label="切換為深色主題" title="切換為深色主題">
+            <svg class="theme-icon theme-icon-light" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 2.5a1 1 0 011 1v1.25a1 1 0 11-2 0V3.5a1 1 0 011-1zm0 11.25a2.75 2.75 0 110-5.5 2.75 2.75 0 010 5.5zM4.1 4.1a1 1 0 011.414 0l.884.884a1 1 0 11-1.414 1.414l-.884-.884A1 1 0 014.1 4.1zM13.6 13.6a1 1 0 011.414 0l.884.884a1 1 0 11-1.414 1.414l-.884-.884a1 1 0 010-1.414zM2.5 10a1 1 0 011-1h1.25a1 1 0 110 2H3.5a1 1 0 01-1-1zm13.75 0a1 1 0 011-1h1.25a1 1 0 110 2H17.25a1 1 0 01-1-1zM4.1 15.9a1 1 0 010-1.414l.884-.884a1 1 0 111.414 1.414l-.884.884a1 1 0 01-1.414 0zM13.6 6.4a1 1 0 010-1.414l.884-.884a1 1 0 111.414 1.414l-.884.884a1 1 0 01-1.414 0z" fill="currentColor"/>
+            </svg>
+            <svg class="theme-icon theme-icon-dark hidden" viewBox="0 0 20 20" aria-hidden="true">
+              <defs>
+                <linearGradient id="moonGradient" x1="18%" y1="8%" x2="88%" y2="92%">
+                  <stop offset="0%" stop-color="#fff7c2"/>
+                  <stop offset="38%" stop-color="#fbbf24"/>
+                  <stop offset="72%" stop-color="#f59e0b"/>
+                  <stop offset="100%" stop-color="#b45309"/>
+                </linearGradient>
+              </defs>
+              <path d="M10 2a8 8 0 1 0 8 8A6 6 0 0 1 10 2z" fill="url(#moonGradient)"/>
+            </svg>
+          </button>
+          <label class="field-inline">
+            <span>員工姓名</span>
+            <input type="text" id="employeeName" value="" placeholder="員工姓名">
+          </label>
+          <div class="draft-actions">
+            <input type="file" id="draftInput" accept=".expensio.json,.json,application/json" hidden>
+            <button type="button" class="btn btn-secondary btn-sm" id="loadDraft">載入草稿</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="saveDraft" disabled>另存草稿</button>
+            <button type="button" class="btn btn-danger btn-sm" id="clearDraft" disabled>清除草稿</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="upload-section card" id="uploadSection">
+        <div class="dropzone" id="dropzone" tabindex="0">
+          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+          <div class="dropzone-content">
+            <div class="dropzone-icon">🖼️</div>
+            <p class="dropzone-title">拖曳圖片或草稿檔到這裡，或點擊選擇圖片</p>
+            <p class="dropzone-hint">支援 PNG、JPG、WEBP 等截圖或發票照片；亦可拖曳 <code>.expensio.json</code> 草稿檔載入進度</p>
+            <p class="dropzone-hint">滑鼠移入此區域後，可按 <kbd>Ctrl</kbd>+<kbd>V</kbd> 或 <kbd>Shift</kbd>+<kbd>Insert</kbd> 貼上剪貼簿圖片</p>
+            <div class="dropzone-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="pasteImageBtn">貼上剪貼簿圖片</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="expenses-section">
+        <div class="section-header">
+          <div class="section-header-top">
+            <h2>費用明細 <span class="count-badge" id="expenseCount">0</span></h2>
+            <div class="section-header-actions">
+              <div class="toggle-group" id="layoutToggleGroup" role="group" aria-label="明細欄位配置">
+                <button type="button" class="toggle-btn active" data-cols="1" title="單欄直向排列" aria-label="單欄直向排列" aria-pressed="true">
+                  <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
+                    <rect x="3" y="1" width="12" height="12" rx="1.5" fill="currentColor"/>
+                  </svg>
+                </button>
+                <button type="button" class="toggle-btn" data-cols="2" title="兩欄並排顯示" aria-label="兩欄並排顯示" aria-pressed="false">
+                  <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
+                    <rect x="1" y="1" width="7" height="12" rx="1.5" fill="currentColor"/>
+                    <rect x="10" y="1" width="7" height="12" rx="1.5" fill="currentColor"/>
+                  </svg>
+                </button>
+                <button type="button" class="toggle-btn" data-cols="3" title="三欄並排顯示" aria-label="三欄並排顯示" aria-pressed="false">
+                  <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
+                    <rect x="1" y="1" width="4" height="12" rx="1.5" fill="currentColor"/>
+                    <rect x="7" y="1" width="4" height="12" rx="1.5" fill="currentColor"/>
+                    <rect x="13" y="1" width="4" height="12" rx="1.5" fill="currentColor"/>
+                  </svg>
+                </button>
+                <button type="button" class="toggle-btn" data-cols="4" title="四欄並排顯示" aria-label="四欄並排顯示" aria-pressed="false">
+                  <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
+                    <rect x="1" y="1" width="3" height="12" rx="1" fill="currentColor"/>
+                    <rect x="5" y="1" width="3" height="12" rx="1" fill="currentColor"/>
+                    <rect x="9" y="1" width="3" height="12" rx="1" fill="currentColor"/>
+                    <rect x="13" y="1" width="3" height="12" rx="1" fill="currentColor"/>
+                  </svg>
+                </button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm sort-btn" id="sortByDate" disabled title="依日期排序（點擊：舊→新）">
+                <span class="sort-btn-label">按日期排序</span>
+                <span class="sort-dir-icon hidden" aria-hidden="true">
+                  <svg class="sort-dir-asc" viewBox="0 0 12 12"><path d="M6 2.5 10.5 8H1.5L6 2.5z" fill="currentColor"/></svg>
+                  <svg class="sort-dir-desc hidden" viewBox="0 0 12 12"><path d="M6 9.5 1.5 4h9L6 9.5z" fill="currentColor"/></svg>
+                </span>
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm sort-btn" id="sortByAmount" disabled title="依金額排序（點擊：低→高）">
+                <span class="sort-btn-label">按金額排序</span>
+                <span class="sort-dir-icon hidden" aria-hidden="true">
+                  <svg class="sort-dir-asc" viewBox="0 0 12 12"><path d="M6 2.5 10.5 8H1.5L6 2.5z" fill="currentColor"/></svg>
+                  <svg class="sort-dir-desc hidden" viewBox="0 0 12 12"><path d="M6 9.5 1.5 4h9L6 9.5z" fill="currentColor"/></svg>
+                </span>
+              </button>
+            </div>
+          </div>
+          <p class="section-desc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置</p>
+        </div>
+        <div id="expenseList" class="expense-list layout-cols-1"></div>
+        <div id="emptyState" class="empty-state">
+          <p>尚未新增任何憑證，請拖曳圖片到上方區域或此處</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-content">
+        <span class="footer-info" id="footerInfo">共 0 筆，合計 NT$ 0</span>
+        <div class="footer-actions">
+          <div class="footer-action-group">
+            <span class="footer-group-label">預覽</span>
+            <div class="action-group" role="group" aria-label="預覽選項">
+              <button class="btn btn-secondary" id="previewExcel" disabled title="預覽 Excel 報表">Excel</button>
+              <button class="btn btn-secondary" id="previewPdf" disabled title="預覽 PDF 憑證">PDF</button>
+              <button class="btn btn-secondary" id="previewCompare" disabled title="同時預覽 Excel 與 PDF">對比</button>
+            </div>
+          </div>
+          <div class="footer-action-group">
+            <span class="footer-group-label">匯出</span>
+            <div class="action-group action-group--export" role="group" aria-label="匯出選項">
+              <button class="btn btn-primary" id="exportExcel" disabled title="匯出 Excel 報表">Excel</button>
+              <button class="btn btn-primary" id="exportPdf" disabled title="匯出 PDF 憑證">PDF</button>
+              <button class="btn btn-primary" id="exportWord" disabled title="匯出 Word 憑證">Word</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <div class="floating-actions hidden" id="floatingActions">
+      <button type="button" class="floating-action-btn" id="pasteImageFloatBtn" aria-label="貼上剪貼簿圖片" title="貼上剪貼簿圖片">
+        <svg class="floating-action-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M8 2a1 1 0 00-1 1v1H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 00-2-2h-2V3a1 1 0 00-1-1H8zm0 2h4v1H8V4zM5 7h10v9H5V7zm2 2v3h6V9H7z" fill="currentColor"/>
+        </svg>
+      </button>
+      <button type="button" class="floating-action-btn" id="backToTop" aria-label="回到頂端" title="回到頂端">
+        <svg class="floating-action-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M10 4l-6 6h3.5v6h5v-6H16L10 4z" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div id="excelPreview" class="excel-preview hidden" aria-hidden="true">
+    <div class="excel-preview-backdrop" id="excelPreviewBackdrop"></div>
+    <div class="excel-preview-dialog" role="dialog" aria-modal="true" aria-label="Excel 報表預覽">
+      <button type="button" class="excel-preview-close" id="excelPreviewClose" aria-label="關閉">×</button>
+      <div class="excel-preview-header">
+        <h2>Excel 報表預覽</h2>
+        <p class="excel-preview-hint">匯出前快速預覽，版面與實際 Excel 檔案大致相同</p>
+      </div>
+      <div class="excel-preview-body" id="excelPreviewBody"></div>
+    </div>
+  </div>
+
+  <div id="pdfPreview" class="pdf-preview hidden" aria-hidden="true">
+    <div class="pdf-preview-backdrop" id="pdfPreviewBackdrop"></div>
+    <div class="pdf-preview-dialog" role="dialog" aria-modal="true" aria-label="PDF 憑證預覽">
+      <button type="button" class="pdf-preview-close" id="pdfPreviewClose" aria-label="關閉">×</button>
+      <div class="pdf-preview-header">
+        <h2>PDF 憑證預覽</h2>
+        <p class="pdf-preview-hint">匯出前快速預覽，版面與實際 PDF 檔案相同</p>
+      </div>
+      <div class="pdf-preview-body">
+        <div class="pdf-preview-loading hidden" id="pdfPreviewLoading">正在產生 PDF 預覽…</div>
+        <iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="PDF 憑證預覽"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <div id="comparePreview" class="compare-preview hidden" aria-hidden="true">
+    <div class="compare-preview-backdrop" id="comparePreviewBackdrop"></div>
+    <div class="compare-preview-dialog" role="dialog" aria-modal="true" aria-label="Excel 與 PDF 對比預覽">
+      <button type="button" class="compare-preview-close" id="comparePreviewClose" aria-label="關閉">×</button>
+      <div class="compare-preview-header">
+        <h2>Excel 與 PDF 對比預覽</h2>
+        <p class="compare-preview-hint">點選左側 Excel 列，右側 PDF 會跳至對應頁面，方便核對內容</p>
+      </div>
+      <div class="compare-preview-body">
+        <div class="compare-preview-loading hidden" id="comparePreviewLoading">正在產生 PDF 預覽…</div>
+        <div class="compare-preview-panels hidden" id="comparePreviewPanels">
+          <div class="compare-preview-excel" id="comparePreviewExcel"></div>
+          <div class="compare-preview-pdf">
+            <iframe id="comparePreviewFrame" class="compare-preview-frame" title="PDF 憑證預覽"></iframe>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="imagePreview" class="image-preview hidden" aria-hidden="true">
+    <div class="image-preview-backdrop" id="imagePreviewBackdrop"></div>
+    <div class="image-preview-dialog" role="dialog" aria-modal="true" aria-label="憑證放大預覽與明細編輯">
+      <button type="button" class="image-preview-close" id="imagePreviewClose" aria-label="關閉">×</button>
+      <p class="image-preview-caption" id="imagePreviewCaption"></p>
+      <div class="image-preview-body">
+        <div class="image-preview-main">
+          <div class="image-preview-stage-wrap">
+            <div class="image-preview-stage" id="imagePreviewStage">
+              <img id="imagePreviewImg" alt="憑證放大預覽">
+              <div class="ocr-overlay hidden" id="ocrOverlay"></div>
+            </div>
+          </div>
+          <div class="image-preview-toolbar">
+            <button type="button" class="btn btn-secondary btn-sm" id="runOcrBtn">辨識文字</button>
+            <button type="button" class="btn btn-secondary btn-sm hidden" id="clearOcrBtn">清除標記</button>
+            <span class="ocr-status" id="ocrStatus">辨識後雙擊圖片上的區塊即可複製文字</span>
+          </div>
+        </div>
+        <aside class="image-preview-sidebar" id="imagePreviewSidebar" aria-label="明細資料編輯">
+          <h3 class="image-preview-sidebar-title">明細資料</h3>
+          <div class="form-grid preview-form-grid">
+            <label>
+              <span>日期</span>
+              <input type="date" class="field-date" id="previewFieldDate" required>
+            </label>
+            <label>
+              <span>種類</span>
+              <select class="field-category" id="previewFieldCategory">
+                <option value="Transportation">Transportation</option>
+                <option value="office">office</option>
+                <option value="Meal">Meal</option>
+                <option value="exhibition">exhibition</option>
+                <option value="postage">postage</option>
+                <option value="hotel">hotel</option>
+                <option value="Telecommunication">Telecommunication</option>
+              </select>
+            </label>
+            <label>
+              <span>Invoice Number</span>
+              <input type="text" class="field-invoice" id="previewFieldInvoice" placeholder="NA">
+            </label>
+            <label>
+              <span>金額 (NT$)</span>
+              <input type="number" class="field-amount" id="previewFieldAmount" min="0" step="1" placeholder="0">
+            </label>
+            <label class="full-width">
+              <span>內容 (event)</span>
+              <div class="content-field-wrap">
+                <textarea class="field-content" id="previewFieldContent" rows="3"></textarea>
+                <button type="button" class="content-copy-btn" title="複製內容" aria-label="複製內容">
+                  <svg class="content-copy-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="5.5" y="2.5" width="7.5" height="9.5" rx="1.25" fill="none" stroke="currentColor" stroke-width="1.25"/>
+                    <path d="M4.5 5.5H3.75A1.25 1.25 0 0 0 2.5 6.75v7A1.25 1.25 0 0 0 3.75 15h7a1.25 1.25 0 0 0 1.25-1.25V11.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
+                  </svg>
+                </button>
+              </div>
+            </label>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <template id="expenseCardTemplate">
+    <article class="expense-card card">
+      <div class="card-index">
+        <span class="card-index-label">#<span class="index-num"></span></span>
+        <button type="button" class="drag-handle" aria-label="按住拖曳排序" title="按住拖曳排序">⋮⋮</button>
+      </div>
+      <div class="card-image" title="點擊放大預覽">
+        <img class="preview-img" alt="憑證預覽">
+      </div>
+      <div class="card-form">
+        <div class="form-grid">
+          <label>
+            <span>日期</span>
+            <input type="date" class="field-date" required>
+          </label>
+          <label>
+            <span>種類</span>
+            <select class="field-category">
+              <option value="Transportation">Transportation</option>
+              <option value="office">office</option>
+              <option value="Meal">Meal</option>
+              <option value="exhibition">exhibition</option>
+              <option value="postage">postage</option>
+              <option value="hotel">hotel</option>
+              <option value="Telecommunication">Telecommunication</option>
+            </select>
+          </label>
+          <label>
+            <span>Invoice Number</span>
+            <input type="text" class="field-invoice" placeholder="NA">
+          </label>
+          <label>
+            <span>金額 (NT$)</span>
+            <input type="number" class="field-amount" min="0" step="1" placeholder="0">
+          </label>
+          <label class="full-width">
+            <span>內容 (event)</span>
+            <div class="content-field-wrap">
+              <textarea class="field-content" rows="2"></textarea>
+              <button type="button" class="content-copy-btn" title="複製內容" aria-label="複製內容">
+                <svg class="content-copy-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="5.5" y="2.5" width="7.5" height="9.5" rx="1.25" fill="none" stroke="currentColor" stroke-width="1.25"/>
+                  <path d="M4.5 5.5H3.75A1.25 1.25 0 0 0 2.5 6.75v7A1.25 1.25 0 0 0 3.75 15h7a1.25 1.25 0 0 0 1.25-1.25V11.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
+                </svg>
+              </button>
+            </div>
+          </label>
+        </div>
+        <div class="card-recognize-status hidden" aria-live="polite">
+          <div class="recognize-progress-track">
+            <div class="recognize-progress-bar"></div>
+          </div>
+          <span class="recognize-status-text">等待辨識…</span>
+        </div>
+        <div class="card-actions">
+          <button type="button" class="btn btn-danger btn-sm btn-remove">移除</button>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="/static/js/app.js?v=3"></script>
+</body>
+</html>

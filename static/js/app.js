@@ -1,0 +1,2670 @@
+const expenses = [];
+let idCounter = 0;
+let pdfPreviewBlobUrl = null;
+let comparePdfBlobUrl = null;
+
+const uploadSection = document.getElementById("uploadSection");
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const pasteImageBtn = document.getElementById("pasteImageBtn");
+const pasteImageFloatBtn = document.getElementById("pasteImageFloatBtn");
+const expensesSection = document.querySelector(".expenses-section");
+const expenseList = document.getElementById("expenseList");
+const emptyState = document.getElementById("emptyState");
+const expenseCount = document.getElementById("expenseCount");
+const footerInfo = document.getElementById("footerInfo");
+const employeeName = document.getElementById("employeeName");
+const previewExcelBtn = document.getElementById("previewExcel");
+const previewPdfBtn = document.getElementById("previewPdf");
+const previewCompareBtn = document.getElementById("previewCompare");
+const exportExcel = document.getElementById("exportExcel");
+const exportPdf = document.getElementById("exportPdf");
+const exportWord = document.getElementById("exportWord");
+const excelPreview = document.getElementById("excelPreview");
+const excelPreviewBody = document.getElementById("excelPreviewBody");
+const excelPreviewClose = document.getElementById("excelPreviewClose");
+const excelPreviewBackdrop = document.getElementById("excelPreviewBackdrop");
+const pdfPreview = document.getElementById("pdfPreview");
+const pdfPreviewFrame = document.getElementById("pdfPreviewFrame");
+const pdfPreviewLoading = document.getElementById("pdfPreviewLoading");
+const pdfPreviewClose = document.getElementById("pdfPreviewClose");
+const pdfPreviewBackdrop = document.getElementById("pdfPreviewBackdrop");
+const comparePreview = document.getElementById("comparePreview");
+const comparePreviewExcel = document.getElementById("comparePreviewExcel");
+const comparePreviewFrame = document.getElementById("comparePreviewFrame");
+const comparePreviewLoading = document.getElementById("comparePreviewLoading");
+const comparePreviewPanels = document.getElementById("comparePreviewPanels");
+const comparePreviewClose = document.getElementById("comparePreviewClose");
+const comparePreviewBackdrop = document.getElementById("comparePreviewBackdrop");
+const saveDraftBtn = document.getElementById("saveDraft");
+const loadDraftBtn = document.getElementById("loadDraft");
+const clearDraftBtn = document.getElementById("clearDraft");
+const layoutToggleGroup = document.getElementById("layoutToggleGroup");
+const sortByDateBtn = document.getElementById("sortByDate");
+const sortByAmountBtn = document.getElementById("sortByAmount");
+const draftInput = document.getElementById("draftInput");
+const imagePreview = document.getElementById("imagePreview");
+const imagePreviewStage = document.getElementById("imagePreviewStage");
+const imagePreviewImg = document.getElementById("imagePreviewImg");
+const imagePreviewCaption = document.getElementById("imagePreviewCaption");
+const imagePreviewClose = document.getElementById("imagePreviewClose");
+const imagePreviewBackdrop = document.getElementById("imagePreviewBackdrop");
+const ocrOverlay = document.getElementById("ocrOverlay");
+const runOcrBtn = document.getElementById("runOcrBtn");
+const clearOcrBtn = document.getElementById("clearOcrBtn");
+const ocrStatus = document.getElementById("ocrStatus");
+const imagePreviewSidebar = document.getElementById("imagePreviewSidebar");
+const previewFieldDate = document.getElementById("previewFieldDate");
+const previewFieldCategory = document.getElementById("previewFieldCategory");
+const previewFieldInvoice = document.getElementById("previewFieldInvoice");
+const previewFieldAmount = document.getElementById("previewFieldAmount");
+const previewFieldContent = document.getElementById("previewFieldContent");
+const toast = document.getElementById("toast");
+const floatingActions = document.getElementById("floatingActions");
+const backToTopBtn = document.getElementById("backToTop");
+const template = document.getElementById("expenseCardTemplate");
+
+const API_BASE = window.location.origin;
+const BACKEND_HINT = "請先執行 python run.py，並用 http://127.0.0.1:8000 開啟此頁面";
+const DRAFT_VERSION = 1;
+
+const CATEGORY_KEYWORDS = [
+  { category: "Transportation", keywords: ["計程車", "高鐵", "台鐵", "捷運", "停車", "taxi", "uber", "交通", "加油", "油資", "客運", "巴士", "mrt", "台灣高鐵", "停車費", "e tag", "etag"] },
+  {
+    category: "Meal",
+    keywords: [
+      "餐", "飯", "食", "咖啡", "便當", "lunch", "dinner", "restaurant", "餐廳", "小吃", "早餐", "午餐", "晚餐",
+      "麥當勞", "星巴克", "飲料", "飲品", "茶飲", "手搖", "紅茶", "綠茶", "烏龍", "青茶", "拿鐵", "奶茶", "珍奶",
+      "波霸", "珍珠", "椰果", "四季春", "金桔", "檸檬", "多多", "梅子", "百香", "芒果", "葡萄", "抹茶", "鮮奶",
+      "黑糖", "冰沙", "冰品", "冰淇淋", "火鍋", "麵", "堡", "pizza", "披薩", "炸", "滷", "湯", "粥", "點心", "甜品",
+      "美食", "外送", "foodpanda", "uber eats", "肯德基", "kfc", "摩斯", "subway", "提袋",
+    ],
+  },
+  { category: "hotel", keywords: ["旅館", "飯店", "住宿", "hotel", "inn", "motel", "民宿", "房費"] },
+  {
+    category: "postage",
+    keywords: [
+      "郵局", "郵資", "宅配", "post", "快遞", "郵寄", "運費", "順豐", "速運", "物流", "托運", "包裹",
+      "燃油附加費", "黑貓", "宅急便", "交貨便", "dhl", "fedex", "ups", "國際快遞", "裝運", "快遞費",
+    ],
+  },
+  {
+    category: "office",
+    keywords: [
+      "文具", "列印", "影印", "office", "耗材", "紙張", "用品", "商品", "購物", "材料", "設備", "器材",
+      "雜費", "事務用品", "办公", "百貨", "賣場", "3c", "電器", "五金", "清潔用品",
+    ],
+  },
+  { category: "exhibition", keywords: ["展覽", "exhibition", "會展", "展位"] },
+  { category: "Telecommunication", keywords: ["電信", "門號", "通話", "telecom", "電話費", "網路", "中華電信", "台灣大哥大", "遠傳"] },
+];
+
+const SMART_FIELD_LABELS = {
+  date: "日期",
+  category: "種類",
+  invoice_number: "Invoice Number",
+  amount: "金額",
+};
+
+const CONTENT_SUGGESTIONS = {
+  Meal: "visit customer, dinner",
+  Transportation: "visit customer, parking",
+  office: "xxx for office",
+  exhibition: "xxx for exhibition",
+  postage: "send xxx to customer",
+  hotel: "hotel stay for visit customer",
+  Telecommunication: "Mobile phone expense from xxx to xxx.",
+};
+
+const GOOGLE_MAPS_KM_RATE = 9;
+const AMOUNT_FORMULA_PATTERN = /^=\d+(?:\.\d+)?\*\d+(?:\.\d+)?$/;
+
+let ocrRunId = 0;
+let previewExpense = null;
+let dropzoneHovered = false;
+const deletedExpenses = [];
+const MAX_UNDO_DELETE = 30;
+const recognizeRunIds = new Map();
+let autoRecognizeBatch = null;
+const LAYOUT_STORAGE_KEY = "expensio-layout-cols";
+const THEME_STORAGE_KEY = "expensio-theme";
+const themeToggle = document.getElementById("themeToggle");
+let currentLayoutCols = 1;
+let dateSortAsc = true;
+let amountSortAsc = true;
+let dateSortActive = false;
+let amountSortActive = false;
+
+function serializeOcrItems(items) {
+  return items.map((item) => ({
+    text: item.text,
+    bbox: {
+      x0: item.bbox.x0,
+      y0: item.bbox.y0,
+      x1: item.bbox.x1,
+      y1: item.bbox.y1,
+    },
+  }));
+}
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const TOAST_FADE_MS = 350;
+
+function hideToast() {
+  if (toast.classList.contains("hidden")) return;
+
+  toast.classList.add("is-hiding");
+  clearTimeout(showToast.hideTimer);
+  showToast.hideTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+    toast.classList.remove("is-hiding");
+  }, TOAST_FADE_MS);
+}
+
+function showToast(message, isError = false, isWarning = false) {
+  clearTimeout(showToast.timer);
+  clearTimeout(showToast.hideTimer);
+
+  toast.textContent = message;
+  toast.classList.toggle("error", isError);
+  toast.classList.toggle("warning", isWarning && !isError);
+  toast.classList.remove("hidden", "is-hiding");
+
+  const duration = isError ? 6000 : isWarning ? 5000 : 3500;
+  showToast.timer = setTimeout(hideToast, duration);
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function compressImage(file, maxWidth = 2400, quality = 0.93) {
+  return readFileAsDataURL(file).then(
+    (dataUrl) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.onerror = () => reject(new Error("無法讀取圖片，請改用 JPG 或 PNG"));
+        img.src = dataUrl;
+      })
+  );
+}
+
+function formatApiError(detail, status) {
+  if (Array.isArray(detail)) {
+    return detail.map((item) => item.msg || JSON.stringify(item)).join("；");
+  }
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (status === 404) {
+    return `找不到匯出 API。${BACKEND_HINT}`;
+  }
+  return `匯出失敗（HTTP ${status || "未知"}）`;
+}
+
+async function checkBackend() {
+  try {
+    const response = await fetch(`${API_BASE}/api/health`, { method: "GET" });
+    if (!response.ok) {
+      showToast(BACKEND_HINT, true);
+    }
+  } catch {
+    showToast(BACKEND_HINT, true);
+  }
+}
+
+function resolveExpenseAmount(amount) {
+  if (typeof amount === "string" && amount.startsWith("=")) {
+    const match = amount.match(/^=(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)$/);
+    if (match) return Number(match[1]) * Number(match[2]);
+    return 0;
+  }
+  return Number(amount) || 0;
+}
+
+function isValidExpenseAmount(amount) {
+  if (amount === "" || amount === null || amount === undefined) return false;
+  if (typeof amount === "string" && amount.startsWith("=")) {
+    return AMOUNT_FORMULA_PATTERN.test(amount);
+  }
+  return !Number.isNaN(Number(amount));
+}
+
+function updateUI() {
+  const count = expenses.length;
+  expenseCount.textContent = count;
+  emptyState.classList.toggle("hidden", count > 0);
+  if (uploadSection) {
+    uploadSection.hidden = count > 0;
+    uploadSection.classList.toggle("hidden", count > 0);
+  }
+
+  const total = expenses.reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
+  footerInfo.textContent = `共 ${count} 筆，合計 NT$ ${total.toLocaleString()}`;
+
+  const hasItems = count > 0;
+  const allHaveImages = hasItems && expenses.every((item) => item.image);
+  previewExcelBtn.disabled = !hasItems;
+  previewPdfBtn.disabled = !allHaveImages;
+  previewCompareBtn.disabled = !allHaveImages;
+  exportExcel.disabled = !hasItems;
+  exportPdf.disabled = !hasItems;
+  exportWord.disabled = !hasItems;
+  saveDraftBtn.disabled = !hasItems;
+  clearDraftBtn.disabled = !hasItems;
+  sortByDateBtn.disabled = count < 2;
+  sortByAmountBtn.disabled = count < 2;
+}
+
+function setLayoutCols(cols, { silent = false } = {}) {
+  const n = Number(cols);
+  if (![1, 2, 3, 4].includes(n)) return;
+
+  currentLayoutCols = n;
+  const layoutClass = `layout-cols-${n}`;
+  expenseList.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+  expenseList.classList.add(layoutClass);
+  document.body.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+  document.body.classList.add(layoutClass);
+
+  layoutToggleGroup?.querySelectorAll(".toggle-btn").forEach((btn) => {
+    const isActive = Number(btn.dataset.cols) === n;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  });
+
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, String(n));
+  } catch {
+    // ignore storage errors
+  }
+
+  if (!silent) {
+    showToast(`已切換為 ${n} 欄顯示`);
+  }
+}
+
+function loadLayoutPreference() {
+  try {
+    const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (saved && [1, 2, 3, 4].includes(Number(saved))) {
+      setLayoutCols(Number(saved), { silent: true });
+      return;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  setLayoutCols(1, { silent: true });
+}
+
+function getPreferredTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function updateThemeToggleUi(theme) {
+  const isDark = theme === "dark";
+  const nextLabel = isDark ? "切換為淺色主題" : "切換為深色主題";
+  themeToggle?.setAttribute("aria-label", nextLabel);
+  themeToggle?.setAttribute("title", nextLabel);
+  themeToggle?.querySelector(".theme-icon-light")?.classList.toggle("hidden", isDark);
+  themeToggle?.querySelector(".theme-icon-dark")?.classList.toggle("hidden", !isDark);
+}
+
+function setTheme(theme) {
+  const normalized = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", normalized);
+  updateThemeToggleUi(normalized);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function initTheme() {
+  setTheme(document.documentElement.getAttribute("data-theme") || getPreferredTheme());
+  themeToggle?.addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    setTheme(current === "dark" ? "light" : "dark");
+  });
+}
+
+function compareExpensesByDate(a, b, asc = true) {
+  const dateA = a.date || "";
+  const dateB = b.date || "";
+  if (!dateA && !dateB) return a.id - b.id;
+  if (!dateA) return 1;
+  if (!dateB) return -1;
+  const cmp = dateA.localeCompare(dateB);
+  if (cmp !== 0) return asc ? cmp : -cmp;
+  return a.id - b.id;
+}
+
+function compareExpensesByAmount(a, b, asc = true) {
+  const amountA = resolveExpenseAmount(a.amount);
+  const amountB = resolveExpenseAmount(b.amount);
+  const validA = isValidExpenseAmount(a.amount);
+  const validB = isValidExpenseAmount(b.amount);
+  if (!validA && !validB) return a.id - b.id;
+  if (!validA) return 1;
+  if (!validB) return -1;
+  if (amountA !== amountB) return asc ? amountA - amountB : amountB - amountA;
+  return a.id - b.id;
+}
+
+function applyExpenseOrder(compareFn) {
+  syncExpensesFromDom();
+  expenses.sort(compareFn);
+
+  for (const expense of expenses) {
+    const card = getExpenseCard(expense);
+    if (card) expenseList.appendChild(card);
+  }
+
+  reindexCards();
+}
+
+function updateSortButtonUI(btn, active, asc, { inactiveTitle, ascTitle, descTitle }) {
+  const iconWrap = btn.querySelector(".sort-dir-icon");
+  const ascIcon = btn.querySelector(".sort-dir-asc");
+  const descIcon = btn.querySelector(".sort-dir-desc");
+  if (!iconWrap || !ascIcon || !descIcon) return;
+
+  iconWrap.classList.toggle("hidden", !active);
+  ascIcon.classList.toggle("hidden", !active || !asc);
+  descIcon.classList.toggle("hidden", !active || asc);
+  btn.title = active ? (asc ? ascTitle : descTitle) : inactiveTitle;
+}
+
+function updateSortButtonsUI() {
+  updateSortButtonUI(sortByDateBtn, dateSortActive, dateSortAsc, {
+    inactiveTitle: "依日期排序（點擊：舊→新）",
+    ascTitle: "依日期由舊到新排序",
+    descTitle: "依日期由新到舊排序",
+  });
+  updateSortButtonUI(sortByAmountBtn, amountSortActive, amountSortAsc, {
+    inactiveTitle: "依金額排序（點擊：低→高）",
+    ascTitle: "依金額由低到高排序",
+    descTitle: "依金額由高到低排序",
+  });
+}
+
+function sortExpensesByDate() {
+  if (expenses.length < 2) return;
+
+  if (!dateSortActive) {
+    dateSortActive = true;
+    dateSortAsc = true;
+  } else {
+    dateSortAsc = !dateSortAsc;
+  }
+
+  applyExpenseOrder((a, b) => compareExpensesByDate(a, b, dateSortAsc));
+  updateSortButtonsUI();
+  showToast(dateSortAsc ? "已按日期排序（由舊到新）" : "已按日期排序（由新到舊）");
+}
+
+function sortExpensesByAmount() {
+  if (expenses.length < 2) return;
+
+  if (!amountSortActive) {
+    amountSortActive = true;
+    amountSortAsc = true;
+  } else {
+    amountSortAsc = !amountSortAsc;
+  }
+
+  applyExpenseOrder((a, b) => compareExpensesByAmount(a, b, amountSortAsc));
+  updateSortButtonsUI();
+  showToast(amountSortAsc ? "已按金額排序（由低到高）" : "已按金額排序（由高到低）");
+}
+
+function reindexCards() {
+  const cards = expenseList.querySelectorAll(".expense-card");
+  cards.forEach((card, idx) => {
+    card.querySelector(".index-num").textContent = idx + 1;
+  });
+}
+
+function syncExpensesFromDom() {
+  const orderedIds = [...expenseList.querySelectorAll(".expense-card")].map((card) =>
+    Number(card.dataset.id)
+  );
+  expenses.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+}
+
+let dragPointerY = null;
+let stopDragAutoScroll = null;
+
+function enableDragAutoScroll() {
+  const edgeSize = 110;
+  const topInset = 68;
+  const maxSpeed = 30;
+  const bottomInset = 92;
+  let rafId = null;
+
+  const onPointerMove = (event) => {
+    if (typeof event.clientY === "number") {
+      dragPointerY = event.clientY;
+    }
+  };
+
+  const step = () => {
+    if (dragPointerY !== null) {
+      const viewportHeight = window.innerHeight;
+      const scrollEl = document.scrollingElement || document.documentElement;
+      let deltaY = 0;
+
+      if (dragPointerY <= topInset + edgeSize) {
+        const distance = topInset + edgeSize - dragPointerY;
+        deltaY = -maxSpeed * Math.min(1, distance / edgeSize);
+      } else if (dragPointerY >= viewportHeight - bottomInset) {
+        const over = dragPointerY - (viewportHeight - bottomInset);
+        deltaY = maxSpeed * Math.min(1, over / edgeSize);
+      }
+
+      if (deltaY !== 0) {
+        scrollEl.scrollTop += deltaY;
+      }
+    }
+    rafId = requestAnimationFrame(step);
+  };
+
+  document.addEventListener("mousemove", onPointerMove, true);
+  document.addEventListener("dragover", onPointerMove, true);
+  document.addEventListener("touchmove", onPointerMove, { passive: true, capture: true });
+  rafId = requestAnimationFrame(step);
+
+  return () => {
+    document.removeEventListener("mousemove", onPointerMove, true);
+    document.removeEventListener("dragover", onPointerMove, true);
+    document.removeEventListener("touchmove", onPointerMove, true);
+    cancelAnimationFrame(rafId);
+    dragPointerY = null;
+  };
+}
+
+function getSortableDragGhost() {
+  return document.querySelector("body > .expense-card.sortable-fallback");
+}
+
+function applyMultiColumnDragGhostLayout() {
+  if (currentLayoutCols <= 1) return;
+  const ghost = getSortableDragGhost();
+  if (!ghost) return;
+  ghost.style.gridTemplateColumns = "1fr";
+  const cardIndex = ghost.querySelector(".card-index");
+  const cardImage = ghost.querySelector(".card-image");
+  const formGrid = ghost.querySelector(".form-grid");
+  if (cardIndex) {
+    cardIndex.style.flexDirection = "row";
+    cardIndex.style.justifyContent = "space-between";
+    cardIndex.style.width = "100%";
+  }
+  if (cardImage) {
+    cardImage.style.width = "100%";
+    cardImage.style.height = "160px";
+  }
+  if (formGrid && currentLayoutCols >= 3) {
+    formGrid.style.gridTemplateColumns = "1fr";
+  }
+}
+
+function initExpenseListSortable() {
+  if (typeof Sortable === "undefined") return;
+
+  Sortable.create(expenseList, {
+    handle: ".drag-handle",
+    animation: 220,
+    easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+    ghostClass: "sortable-ghost",
+    chosenClass: "sortable-chosen",
+    dragClass: "sortable-drag",
+    forceFallback: true,
+    fallbackOnBody: true,
+    fallbackTolerance: 5,
+    onStart(event) {
+      dragPointerY = event.originalEvent?.clientY ?? null;
+      stopDragAutoScroll = enableDragAutoScroll();
+      applyMultiColumnDragGhostLayout();
+      requestAnimationFrame(applyMultiColumnDragGhostLayout);
+    },
+    onMove(_event, originalEvent) {
+      if (originalEvent && typeof originalEvent.clientY === "number") {
+        dragPointerY = originalEvent.clientY;
+      }
+      return true;
+    },
+    onEnd() {
+      stopDragAutoScroll?.();
+      stopDragAutoScroll = null;
+      syncExpensesFromDom();
+      dateSortActive = false;
+      amountSortActive = false;
+      updateSortButtonsUI();
+      reindexCards();
+    },
+  });
+}
+
+function getContentSuggestion(category) {
+  return CONTENT_SUGGESTIONS[category] || CONTENT_SUGGESTIONS.Meal;
+}
+
+function isContentEmpty(value) {
+  return !String(value ?? "").trim();
+}
+
+function updateContentPlaceholderInContainer(container, category) {
+  const contentInput = container?.querySelector(".field-content");
+  if (contentInput) {
+    contentInput.placeholder = getContentSuggestion(category);
+  }
+}
+
+function refreshContentPlaceholders(expense) {
+  const category = expense.category || "Meal";
+  const card = getExpenseCard(expense);
+  if (card) updateContentPlaceholderInContainer(card, category);
+  if (previewExpense?.id === expense.id) {
+    updateContentPlaceholderInContainer(imagePreviewSidebar, category);
+  }
+}
+
+function applyContentSuggestionIfEmpty(expense, contentInput, peerContainer) {
+  if (!isContentEmpty(contentInput.value)) return false;
+  const suggestion = getContentSuggestion(expense.category || "Meal");
+  expense.content = suggestion;
+  contentInput.value = suggestion;
+  if (peerContainer) {
+    const peerContent = peerContainer.querySelector(".field-content");
+    if (peerContent) peerContent.value = suggestion;
+  }
+  return true;
+}
+
+function bindContentTabSuggestion(getExpense, contentInput, getPeerContainer) {
+  contentInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.shiftKey) return;
+    const expense = typeof getExpense === "function" ? getExpense() : getExpense;
+    if (!expense) return;
+    const peer = typeof getPeerContainer === "function" ? getPeerContainer() : getPeerContainer;
+    applyContentSuggestionIfEmpty(expense, contentInput, peer || null);
+  });
+}
+
+async function copyContentField(textarea) {
+  const value = textarea.value;
+  if (!value.trim()) {
+    showToast("沒有可複製的內容", true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    showToast("已複製內容");
+  } catch {
+    showToast("複製失敗", true);
+  }
+}
+
+function bindContentCopyButton(container) {
+  const wrap = container?.querySelector(".content-field-wrap");
+  if (!wrap) return;
+  const textarea = wrap.querySelector(".field-content");
+  const btn = wrap.querySelector(".content-copy-btn");
+  if (!textarea || !btn || btn.dataset.copyBound === "1") return;
+  btn.dataset.copyBound = "1";
+  btn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    await copyContentField(textarea);
+  });
+}
+
+function syncExpenseFormToContainer(expense, container) {
+  if (!container || !expense) return;
+  const dateInput = container.querySelector(".field-date");
+  const categorySelect = container.querySelector(".field-category");
+  const invoiceInput = container.querySelector(".field-invoice");
+  const amountInput = container.querySelector(".field-amount");
+  const contentInput = container.querySelector(".field-content");
+  if (dateInput) dateInput.value = expense.date || "";
+  if (categorySelect) categorySelect.value = expense.category || "Meal";
+  if (invoiceInput) invoiceInput.value = expense.invoice_number ?? "";
+  if (amountInput) amountInput.value = expense.amount || "";
+  if (contentInput) {
+    contentInput.value = expense.content || "";
+    updateContentPlaceholderInContainer(container, expense.category || "Meal");
+  }
+}
+
+function syncExpenseToCard(expense) {
+  syncExpenseFormToContainer(expense, getExpenseCard(expense));
+}
+
+function initPreviewFormBindings() {
+  previewFieldDate.addEventListener("change", (e) => {
+    if (!previewExpense) return;
+    previewExpense.date = e.target.value;
+    syncExpenseToCard(previewExpense);
+  });
+
+  previewFieldCategory.addEventListener("change", (e) => {
+    if (!previewExpense) return;
+    previewExpense.category = e.target.value;
+    refreshContentPlaceholders(previewExpense);
+    syncExpenseToCard(previewExpense);
+  });
+
+  previewFieldInvoice.addEventListener("input", (e) => {
+    if (!previewExpense) return;
+    previewExpense.invoice_number = e.target.value;
+    syncExpenseToCard(previewExpense);
+  });
+
+  previewFieldAmount.addEventListener("input", (e) => {
+    if (!previewExpense) return;
+    previewExpense.amount = e.target.value;
+    delete previewExpense.amount_formula;
+    syncExpenseToCard(previewExpense);
+    updateUI();
+  });
+
+  previewFieldContent.addEventListener("input", (e) => {
+    if (!previewExpense) return;
+    previewExpense.content = e.target.value;
+    syncExpenseToCard(previewExpense);
+  });
+
+  bindContentTabSuggestion(
+    () => previewExpense,
+    previewFieldContent,
+    () => (previewExpense ? getExpenseCard(previewExpense) : null)
+  );
+
+  bindContentCopyButton(imagePreviewSidebar);
+}
+
+function openImagePreview(expense, caption = "") {
+  previewExpense = expense;
+  resetOcrOverlay();
+  imagePreviewCaption.textContent = caption;
+  syncExpenseFormToContainer(expense, imagePreviewSidebar);
+  imagePreview.classList.remove("hidden");
+  imagePreview.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+
+  const restoreCachedOcr = async () => {
+    if (previewExpense !== expense) return;
+    await waitForPreviewImage();
+    if (previewExpense !== expense) return;
+    if (expense.ocr_lines?.length) {
+      renderOcrOverlay(expense.ocr_lines);
+      ocrStatus.textContent = `已還原 ${expense.ocr_lines.length} 個文字區塊，雙擊即可複製`;
+    }
+  };
+
+  imagePreviewImg.onload = () => restoreCachedOcr();
+  imagePreviewImg.src = expense.image;
+  if (imagePreviewImg.complete) {
+    restoreCachedOcr();
+  }
+}
+
+function closeImagePreview() {
+  ocrRunId += 1;
+  previewExpense = null;
+  resetOcrOverlay();
+  imagePreview.classList.add("hidden");
+  imagePreview.setAttribute("aria-hidden", "true");
+  imagePreviewImg.removeAttribute("src");
+  document.body.style.overflow = "";
+}
+
+function resetOcrOverlay() {
+  ocrOverlay.innerHTML = "";
+  ocrOverlay.classList.add("hidden");
+  ocrStatus.textContent = "辨識後雙擊圖片上的區塊即可複製文字";
+  ocrStatus.classList.remove("is-active");
+  runOcrBtn.disabled = false;
+  clearOcrBtn.classList.add("hidden");
+  imagePreviewStage.querySelectorAll(".copy-feedback").forEach((el) => el.remove());
+}
+
+function clearOcrCache() {
+  if (previewExpense) {
+    delete previewExpense.ocr_lines;
+  }
+  resetOcrOverlay();
+}
+
+async function copyOcrText(text, hitEl) {
+  const value = text.trim();
+  if (!value) return;
+  await navigator.clipboard.writeText(value);
+  showCopyFeedback(value, hitEl);
+}
+
+function showCopyFeedback(text, anchorEl) {
+  imagePreviewStage.querySelectorAll(".copy-feedback").forEach((el) => el.remove());
+
+  const feedback = document.createElement("div");
+  feedback.className = "copy-feedback";
+
+  const label = document.createElement("span");
+  label.className = "copy-feedback-label";
+  label.textContent = "已複製";
+
+  const content = document.createElement("span");
+  content.className = "copy-feedback-text";
+  content.textContent = text;
+
+  feedback.append(label, content);
+  imagePreviewStage.appendChild(feedback);
+
+  const stageRect = imagePreviewStage.getBoundingClientRect();
+  const anchorRect = anchorEl.getBoundingClientRect();
+  let top = anchorRect.top - stageRect.top - feedback.offsetHeight - 8;
+  const left = anchorRect.left - stageRect.left + anchorRect.width / 2;
+  if (top < 0) {
+    top = anchorRect.bottom - stageRect.top + 8;
+  }
+
+  feedback.style.top = `${top}px`;
+  feedback.style.left = `${left}px`;
+
+  requestAnimationFrame(() => feedback.classList.add("visible"));
+  setTimeout(() => feedback.classList.add("fade-out"), 1400);
+  setTimeout(() => feedback.remove(), 3200);
+}
+
+function renderOcrOverlay(items) {
+  const { scaleX, scaleY } = getImageDisplayScale();
+  ocrOverlay.style.width = `${imagePreviewImg.clientWidth}px`;
+  ocrOverlay.style.height = `${imagePreviewImg.clientHeight}px`;
+  ocrOverlay.innerHTML = "";
+
+  for (const item of items) {
+    const text = item.text?.trim();
+    if (!text) continue;
+
+    const { x0, y0, x1, y1 } = item.bbox;
+    const hit = document.createElement("button");
+    hit.type = "button";
+    hit.className = "ocr-hit";
+    hit.style.left = `${x0 * scaleX}px`;
+    hit.style.top = `${y0 * scaleY}px`;
+    hit.style.width = `${Math.max((x1 - x0) * scaleX, 12)}px`;
+    hit.style.height = `${Math.max((y1 - y0) * scaleY, 12)}px`;
+    hit.title = text;
+    hit.setAttribute("aria-label", `雙擊複製：${text}`);
+
+    hit.addEventListener("dblclick", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      hit.classList.add("copied");
+      setTimeout(() => hit.classList.remove("copied"), 600);
+      try {
+        await copyOcrText(text, hit);
+      } catch {
+        showToast("複製失敗", true);
+      }
+    });
+
+    ocrOverlay.appendChild(hit);
+  }
+
+  ocrOverlay.classList.remove("hidden");
+  clearOcrBtn.classList.remove("hidden");
+  ocrStatus.classList.add("is-active");
+}
+
+async function loadTesseract() {
+  if (window.Tesseract) return window.Tesseract;
+  throw new Error("OCR 引擎尚未載入，請重新整理頁面");
+}
+
+function waitForPreviewImage() {
+  return new Promise((resolve) => {
+    if (imagePreviewImg.complete && imagePreviewImg.naturalWidth > 0) {
+      resolve();
+      return;
+    }
+    imagePreviewImg.onload = () => resolve();
+    imagePreviewImg.onerror = () => resolve();
+  });
+}
+
+function getImageDisplayScale() {
+  const img = imagePreviewImg;
+  return {
+    scaleX: img.clientWidth / img.naturalWidth,
+    scaleY: img.clientHeight / img.naturalHeight,
+  };
+}
+
+function filterOcrWords(words) {
+  return (words || []).filter((word) => word.text?.trim() && (word.confidence ?? 0) >= 20);
+}
+
+async function recognizeImageWords(imageSrc, onProgress) {
+  const Tesseract = await loadTesseract();
+  const result = await Tesseract.recognize(imageSrc, "chi_tra+eng", {
+    logger: (message) => {
+      if (message.status !== "recognizing text") return;
+      onProgress?.(Math.round(message.progress * 100));
+    },
+  });
+  return filterOcrWords(result.data.words);
+}
+
+async function ensureExpenseOcr(expense, onProgress) {
+  if (expense.ocr_lines?.length) {
+    return expense.ocr_lines;
+  }
+
+  const words = await recognizeImageWords(expense.image, onProgress);
+  if (!words.length) {
+    throw new Error("未辨識到文字，請改用較清晰的圖片");
+  }
+
+  expense.ocr_lines = serializeOcrItems(words);
+  return expense.ocr_lines;
+}
+
+function getOcrFullText(ocrLines) {
+  const parts = ocrLines.map((item) => item.text?.trim()).filter(Boolean);
+  return `${parts.join("\n")}\n${parts.join("")}`;
+}
+
+function normalizeOcrText(text) {
+  return text.replace(/\s+/g, " ");
+}
+
+function parseRocDate(match) {
+  const rocYear = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (rocYear < 1 || rocYear > 200 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const year = rocYear + 1911;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function parseSmartDate(text) {
+  const normalized = normalizeOcrText(text);
+
+  const isoMatch = normalized.match(/\b(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})\s*日?/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+
+  const rocMatch = normalized.match(/(?:民國\s*)?(\d{2,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  if (rocMatch) {
+    const parsed = parseRocDate(rocMatch);
+    if (parsed) return parsed;
+  }
+
+  const slashRoc = normalized.match(/\b(\d{2,3})\/(\d{1,2})\/(\d{1,2})\b/);
+  if (slashRoc && Number(slashRoc[1]) >= 100 && Number(slashRoc[1]) <= 200) {
+    const parsed = parseRocDate(slashRoc);
+    if (parsed) return parsed;
+  }
+
+  const dmyMatch = normalized.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/);
+  if (dmyMatch) {
+    const month = Number(dmyMatch[1]);
+    const day = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+
+  return null;
+}
+
+function parseSmartInvoiceNumber(text) {
+  const normalized = normalizeOcrText(text).toUpperCase();
+
+  const labeled = normalized.match(
+    /(?:發票號碼|發票|INVOICE\s*(?:NO|NUMBER)?|統一編號)\s*[:：]?\s*([A-Z]{2})[-\s]?(\d{8})/
+  );
+  if (labeled) return `${labeled[1]}${labeled[2]}`;
+
+  const matches = [...normalized.matchAll(/\b([A-Z]{2})[-\s]?(\d{8})\b/g)];
+  if (matches.length) {
+    return `${matches[0][1]}${matches[0][2]}`;
+  }
+
+  const loose = normalized.match(/\b([A-Z]{2})(\d{8})\b/);
+  if (loose) return `${loose[1]}${loose[2]}`;
+
+  return null;
+}
+
+function parseAmountValue(raw) {
+  const cleaned = String(raw).replace(/,/g, "").replace(/[^\d.]/g, "");
+  if (!cleaned) return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value);
+}
+
+const AMOUNT_EXCLUSION_CONTEXT = /統一編號|統編|用戶帳號|用戶號碼|通知單流水號|流水號|電話號碼|門號|信用卡號|傳真/;
+const AMOUNT_KEYWORD_CONTEXT = /應繳|繳費|合計|總計|總金額|實付|應付|金額|銷售額|本月應繳/;
+const AMOUNT_TOKEN = "(\\d{1,3}(?:,\\d{3})+|\\d{1,2}[\\s,]+\\d{3}|\\d{2,6})";
+
+function isExcludedAmountContext(text, matchIndex) {
+  const start = Math.max(0, matchIndex - 28);
+  const end = Math.min(text.length, matchIndex + 28);
+  return AMOUNT_EXCLUSION_CONTEXT.test(text.slice(start, end));
+}
+
+function isNearAmountKeyword(text, matchIndex) {
+  const start = Math.max(0, matchIndex - 36);
+  const end = Math.min(text.length, matchIndex + 8);
+  return AMOUNT_KEYWORD_CONTEXT.test(text.slice(start, end));
+}
+
+function readAmountFromMatch(match) {
+  const parts = match.slice(1).filter(Boolean);
+  let raw;
+  if (parts.length === 2 && /^\d{1,2}$/.test(parts[0]) && /^\d{3}$/.test(parts[1])) {
+    raw = `${parts[0]},${parts[1]}`;
+  } else {
+    raw = parts[0];
+  }
+  return { raw, value: parseAmountValue(raw) };
+}
+
+function isLikelyNonAmount(value, rawContext = "", options = {}) {
+  const { hasCurrency = false, hasComma = false, nearKeyword = false } = options;
+  if (value === null) return true;
+  if (value > 500000) return true;
+
+  const digits = String(value);
+  if (/^09\d{8}$/.test(digits) || /^9\d{8}$/.test(digits)) return true;
+  if (digits.length >= 9 && !hasCurrency && !hasComma) return true;
+
+  if (!hasCurrency && !hasComma && !nearKeyword) {
+    if (value >= 10000) return true;
+    if (digits.length >= 6) return true;
+  }
+
+  return false;
+}
+
+function collectAmountCandidates(text, pattern, amounts, options = {}) {
+  for (const match of text.matchAll(pattern)) {
+    if (isExcludedAmountContext(text, match.index)) continue;
+
+    const { raw, value } = readAmountFromMatch(match);
+    const hasCurrency = options.hasCurrency || /[$￥]/.test(match[0]);
+    const hasComma = /,/.test(raw);
+    const nearKeyword = options.nearKeyword || isNearAmountKeyword(text, match.index);
+
+    if (isLikelyNonAmount(value, raw, { hasCurrency, hasComma, nearKeyword })) continue;
+
+    amounts.push({
+      value,
+      priority: options.priority ?? 0,
+      hasCurrency,
+      hasComma,
+    });
+  }
+}
+
+function pickBestAmountCandidate(candidates) {
+  if (!candidates.length) return null;
+
+  const sorted = [...candidates].sort((a, b) => {
+    if (b.priority !== a.priority) return b.priority - a.priority;
+    if (Number(b.hasCurrency) !== Number(a.hasCurrency)) return Number(b.hasCurrency) - Number(a.hasCurrency);
+    if (Number(b.hasComma) !== Number(a.hasComma)) return Number(b.hasComma) - Number(a.hasComma);
+    return b.value - a.value;
+  });
+
+  return sorted[0].value;
+}
+
+function parseSmartAmount(text) {
+  const normalized = normalizeOcrText(text);
+  const candidates = [];
+
+  const priorityLabels = [
+    { label: "應繳總金額(?:\\s*\\([^)]*\\))?", window: 70, priority: 100 },
+    { label: "應繳(?:總)?金額", window: 55, priority: 90 },
+    { label: "繳費金額", window: 40, priority: 85 },
+    { label: "(?:合計|總計|實付|應付|銷售額|本月應繳)", window: 35, priority: 80 },
+    { label: "(?:TOTAL|AMOUNT)", window: 20, priority: 75 },
+  ];
+
+  for (const { label, window, priority } of priorityLabels) {
+    collectAmountCandidates(
+      normalized,
+      new RegExp(`${label}[\\s\\S]{0,${window}}?[$￥]?\\s*${AMOUNT_TOKEN}`, "gi"),
+      candidates,
+      { priority, nearKeyword: true }
+    );
+  }
+
+  const headerSlice = normalized.slice(0, Math.min(normalized.length, 900));
+  collectAmountCandidates(
+    headerSlice,
+    new RegExp(`應繳[\\s\\S]{0,90}?[$￥]\\s*${AMOUNT_TOKEN}`, "gi"),
+    candidates,
+    { priority: 95, nearKeyword: true, hasCurrency: true }
+  );
+
+  collectAmountCandidates(normalized, /[$￥]\s*(\d{1,3}(?:,\d{3})+)/g, candidates, {
+    priority: 70,
+    hasCurrency: true,
+  });
+  collectAmountCandidates(normalized, /[$￥]\s*(\d{1,2})[\s,]+(\d{3})\b/g, candidates, {
+    priority: 70,
+    hasCurrency: true,
+  });
+  collectAmountCandidates(normalized, /[$￥]\s*(\d{2,6})\b/g, candidates, {
+    priority: 65,
+    hasCurrency: true,
+  });
+
+  collectAmountCandidates(normalized, /\b(\d{1,3}(?:,\d{3})+)\b/g, candidates, { priority: 50 });
+  collectAmountCandidates(normalized, /\b(\d{1,2})[\s,]+(\d{3})\b/g, candidates, { priority: 45 });
+
+  const best = pickBestAmountCandidate(candidates);
+  if (best !== null) return best;
+
+  const fallback = [];
+  collectAmountCandidates(normalized, /\b(\d{2,6})\b/g, fallback, { priority: 10 });
+  const plausible = fallback.filter((item) => item.value >= 10 && item.value <= 9999);
+  if (!plausible.length) return null;
+  return pickBestAmountCandidate(plausible);
+}
+
+function scoreCategoryKeywords(text) {
+  const lower = text.toLowerCase();
+  let best = null;
+  let bestScore = 0;
+
+  for (const { category, keywords } of CATEGORY_KEYWORDS) {
+    let score = 0;
+    for (const keyword of keywords) {
+      if (lower.includes(keyword.toLowerCase())) {
+        score += keyword.length;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = category;
+    }
+  }
+
+  return { category: best, score: bestScore };
+}
+
+function looksLikeShippingReceipt(text) {
+  const normalized = normalizeOcrText(text);
+  const shippingSignals = [
+    /運費/,
+    /燃油附加費/,
+    /速運/,
+    /順豐/,
+    /(?:快遞|物流|托運|包裹|郵資|郵局|郵寄|宅配|交貨便)/,
+    /黑貓|宅急便/i,
+    /\b(?:dhl|fedex|ups)\b/i,
+  ];
+  return shippingSignals.some((pattern) => pattern.test(normalized));
+}
+
+function looksLikeFoodOrDrinkReceipt(text) {
+  if (looksLikeShippingReceipt(text)) return false;
+
+  const normalized = normalizeOcrText(text);
+  const hasTotal = /(?:合計|總計|總金額)\s*[$￥]?\s*[\d,]+/.test(normalized);
+  const linePrices = normalized.match(/[$￥]\s*\d{1,4}\b/g) || [];
+  const quantityLines = (normalized.match(/[x×]\s*1\b/gi) || []).length;
+  const hasCarrier = /(?:載具|手機條碼|電子發票)/.test(normalized);
+  const hasMenuBullet = /[•·‧]\s*[\u4e00-\u9fff]/.test(normalized);
+  const hasFoodCue = /(?:紅茶|綠茶|拿鐵|奶茶|餐|飲|食|便當|咖啡|茶飲|手搖)/.test(normalized);
+
+  if (hasFoodCue && (hasTotal || linePrices.length >= 1)) return true;
+  if (hasMenuBullet && linePrices.length >= 2 && hasFoodCue) return true;
+  if (hasCarrier && quantityLines >= 2 && hasFoodCue) return true;
+  return false;
+}
+
+function looksLikeGeneralPurchase(text) {
+  if (looksLikeShippingReceipt(text) || looksLikeFoodOrDrinkReceipt(text)) return false;
+
+  const normalized = normalizeOcrText(text);
+  return (
+    /(?:合計|總計|總金額|銷售額)/.test(normalized) ||
+    /(?:發票|電子發票|載具|統一編號|統編)/.test(normalized) ||
+    /\b[A-Z]{2}\s?\d{8}\b/.test(normalized) ||
+    /[$￥]\s*\d{2,}/.test(normalized)
+  );
+}
+
+function looksLikeGoogleMapsRoute(text) {
+  const normalized = normalizeOcrText(text);
+  if (!/\d+(?:\.\d+)?\s*公\s*里/.test(normalized)) return false;
+
+  const signals = [
+    /新增目的地/,
+    /詳細資料/,
+    /預覽/,
+    /最快路線/,
+    /最短路線/,
+    /避開收費路段/,
+    /雖然比平常/,
+    /途經/,
+    /大眾運輸/,
+    /騎自行車/,
+    /google\s*maps/i,
+    /maps\.google/i,
+    /\d+\s*分\b/,
+    /環河|快速道路|高速公路|國道|台\d+線/,
+  ];
+
+  if (signals.some((pattern) => pattern.test(normalized))) return true;
+
+  return /\d+\s*分/.test(normalized) && /(?:開車|機車|步行)/.test(normalized);
+}
+
+function parseGoogleMapsKilometers(text) {
+  const normalized = normalizeOcrText(text);
+  const matches = [...normalized.matchAll(/(\d+(?:\.\d+)?)\s*公\s*里/g)];
+  if (!matches.length) return null;
+
+  const withDecimals = matches.filter((match) => match[1].includes("."));
+  const chosen = (withDecimals.length ? withDecimals : matches)[
+    (withDecimals.length ? withDecimals : matches).length - 1
+  ];
+  const km = Number(chosen[1]);
+  if (!Number.isFinite(km) || km <= 0 || km > 5000) return null;
+
+  return { km, kmText: chosen[1] };
+}
+
+function parseGoogleMapsRoute(text) {
+  if (!looksLikeGoogleMapsRoute(text)) return null;
+
+  const distance = parseGoogleMapsKilometers(text);
+  if (!distance) return null;
+
+  const { km, kmText } = distance;
+  return {
+    category: "Transportation",
+    amountDisplay: Math.round(km * GOOGLE_MAPS_KM_RATE * 10) / 10,
+    amountFormula: `=${kmText}*${GOOGLE_MAPS_KM_RATE}`,
+    invoice_number: "NA",
+  };
+}
+
+function parseSmartCategory(text) {
+  if (looksLikeGoogleMapsRoute(text)) return "Transportation";
+  if (looksLikeShippingReceipt(text)) return "postage";
+
+  const { category, score } = scoreCategoryKeywords(text);
+  if (score > 0) return category;
+
+  if (looksLikeFoodOrDrinkReceipt(text)) return "Meal";
+
+  if (looksLikeGeneralPurchase(text) || text.trim().length >= 8) return "office";
+
+  return null;
+}
+
+function smartParseFields(fullText) {
+  const googleMaps = parseGoogleMapsRoute(fullText);
+  if (googleMaps) {
+    return {
+      date: parseSmartDate(fullText),
+      category: googleMaps.category,
+      invoice_number: googleMaps.invoice_number,
+      amount: googleMaps.amountDisplay,
+      amount_formula: googleMaps.amountFormula,
+    };
+  }
+
+  return {
+    date: parseSmartDate(fullText),
+    category: parseSmartCategory(fullText),
+    invoice_number: parseSmartInvoiceNumber(fullText),
+    amount: parseSmartAmount(fullText),
+  };
+}
+
+function applySmartFieldToCard(expense, card, field, value) {
+  if (value === null || value === undefined || value === "") return false;
+
+  if (field === "date") {
+    expense.date = value;
+    card.querySelector(".field-date").value = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldDate.value = value;
+    }
+    return true;
+  }
+  if (field === "category") {
+    expense.category = value;
+    const select = card.querySelector(".field-category");
+    if ([...select.options].some((opt) => opt.value === value)) {
+      select.value = value;
+      if (previewExpense?.id === expense.id) {
+        previewFieldCategory.value = value;
+      }
+      refreshContentPlaceholders(expense);
+      return true;
+    }
+    return false;
+  }
+  if (field === "invoice_number") {
+    expense.invoice_number = value;
+    card.querySelector(".field-invoice").value = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldInvoice.value = value;
+    }
+    return true;
+  }
+  if (field === "amount") {
+    expense.amount = String(value);
+    card.querySelector(".field-amount").value = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldAmount.value = value;
+    }
+    updateUI();
+    return true;
+  }
+  return false;
+}
+
+function getExpenseCard(expense) {
+  return expenseList.querySelector(`.expense-card[data-id="${expense.id}"]`);
+}
+
+function showCardRecognizeProgress(card) {
+  card?.querySelector(".card-recognize-status")?.classList.remove("hidden");
+}
+
+function hideCardRecognizeProgress(card) {
+  card?.querySelector(".card-recognize-status")?.classList.add("hidden");
+}
+
+function updateCardRecognizeProgress(card, { progress = 0, message = "", state = "idle" } = {}) {
+  if (!card) return;
+
+  const statusEl = card.querySelector(".card-recognize-status");
+  const barEl = card.querySelector(".recognize-progress-bar");
+  const textEl = card.querySelector(".recognize-status-text");
+  if (!statusEl || !barEl || !textEl) return;
+
+  showCardRecognizeProgress(card);
+
+  const clamped = Math.max(0, Math.min(100, progress));
+  barEl.style.width = `${clamped}%`;
+  textEl.textContent = message;
+
+  statusEl.classList.toggle("is-active", state === "active");
+}
+
+function beginRecognizeRun(expense) {
+  const runId = (recognizeRunIds.get(expense.id) || 0) + 1;
+  recognizeRunIds.set(expense.id, runId);
+  return runId;
+}
+
+function isRecognizeRunStale(expense, runId) {
+  return recognizeRunIds.get(expense.id) !== runId;
+}
+
+function beginAutoRecognizeBatch(count) {
+  if (count <= 0) return;
+  if (!autoRecognizeBatch) {
+    autoRecognizeBatch = { total: 0, pending: 0 };
+  }
+  autoRecognizeBatch.total += count;
+  autoRecognizeBatch.pending += count;
+}
+
+function finishAutoRecognizeTask(expense) {
+  if (!expense._inAutoRecognizeBatch) return;
+  delete expense._inAutoRecognizeBatch;
+
+  if (!autoRecognizeBatch || autoRecognizeBatch.pending <= 0) return;
+
+  autoRecognizeBatch.pending -= 1;
+  if (autoRecognizeBatch.pending === 0) {
+    const { total } = autoRecognizeBatch;
+    autoRecognizeBatch = null;
+    showToast(`共 ${total} 張憑證已完成自動辨識，請檢查各筆欄位是否正確`);
+  }
+}
+
+async function runSmartRecognize(expense, card, { auto = false } = {}) {
+  if (!card) {
+    if (auto) finishAutoRecognizeTask(expense);
+    return;
+  }
+
+  const runId = beginRecognizeRun(expense);
+  const hadCache = Boolean(expense.ocr_lines?.length);
+
+  updateCardRecognizeProgress(card, {
+    progress: hadCache ? 70 : 8,
+    message: hadCache ? "分析中…" : "辨識中…（首次使用需下載語言包）",
+    state: "active",
+  });
+
+  try {
+    const ocrLines = await ensureExpenseOcr(expense, (progress) => {
+      if (isRecognizeRunStale(expense, runId)) return;
+      if (!hadCache) {
+        updateCardRecognizeProgress(card, {
+          progress,
+          message: `辨識中… ${progress}%`,
+          state: "active",
+        });
+      }
+    });
+
+    if (isRecognizeRunStale(expense, runId)) return;
+
+    updateCardRecognizeProgress(card, {
+      progress: 92,
+      message: "填入欄位中…",
+      state: "active",
+    });
+
+    if (previewExpense?.id === expense.id && imagePreviewImg.src === expense.image) {
+      renderOcrOverlay(ocrLines);
+      ocrStatus.textContent = `已標記 ${ocrLines.length} 個文字，雙擊即可複製`;
+    }
+
+    const parsed = smartParseFields(getOcrFullText(ocrLines));
+    if (parsed.amount_formula) {
+      expense.amount_formula = parsed.amount_formula;
+    } else {
+      delete expense.amount_formula;
+    }
+
+    const filled = [];
+    for (const field of Object.keys(SMART_FIELD_LABELS)) {
+      if (applySmartFieldToCard(expense, card, field, parsed[field])) {
+        filled.push(SMART_FIELD_LABELS[field]);
+      }
+    }
+
+    if (isRecognizeRunStale(expense, runId)) return;
+
+    hideCardRecognizeProgress(card);
+
+    if (filled.length) {
+      if (!auto) {
+        showToast(`${hadCache ? "已從辨識紀錄" : "智慧識別"}填入：${filled.join("、")}`);
+      }
+    } else if (!auto) {
+      showToast("無法從圖片推測欄位內容，請手動填寫", true);
+    }
+  } catch (error) {
+    if (isRecognizeRunStale(expense, runId)) return;
+    hideCardRecognizeProgress(card);
+    if (!auto) {
+      showToast(error.message || "智慧識別失敗", true);
+    }
+  } finally {
+    if (auto) {
+      finishAutoRecognizeTask(expense);
+    }
+  }
+}
+
+function queueSmartRecognize(expense) {
+  const card = getExpenseCard(expense);
+  if (!card) return;
+  void runSmartRecognize(expense, card, { auto: true });
+}
+
+async function runOcrOnPreview() {
+  if (!imagePreviewImg.src || !previewExpense) return;
+
+  const runId = ++ocrRunId;
+  runOcrBtn.disabled = true;
+  clearOcrBtn.classList.add("hidden");
+  ocrStatus.textContent = "辨識中…（首次使用需下載語言包）";
+
+  try {
+    await waitForPreviewImage();
+    if (runId !== ocrRunId) return;
+
+    const words = await recognizeImageWords(imagePreviewImg.src, (progress) => {
+      if (runId !== ocrRunId) return;
+      ocrStatus.textContent = `辨識中… ${progress}%`;
+    });
+
+    if (runId !== ocrRunId) return;
+
+    if (!words.length) {
+      showToast("未辨識到文字，請改用較清晰的圖片", true);
+      ocrStatus.textContent = "辨識後雙擊圖片上的區塊即可複製文字";
+      return;
+    }
+
+    renderOcrOverlay(words);
+    previewExpense.ocr_lines = serializeOcrItems(words);
+    ocrStatus.textContent = `已標記 ${words.length} 個文字，雙擊即可複製`;
+
+    const card = getExpenseCard(previewExpense);
+    if (card) {
+      void runSmartRecognize(previewExpense, card, { auto: true });
+    }
+  } catch (error) {
+    if (runId !== ocrRunId) return;
+    showToast(error.message || "文字辨識失敗", true);
+    ocrStatus.textContent = "辨識後雙擊圖片上的區塊即可複製文字";
+  } finally {
+    if (runId === ocrRunId) runOcrBtn.disabled = false;
+  }
+}
+
+function cloneExpense(expense) {
+  const copy = {
+    id: expense.id,
+    date: expense.date,
+    content: expense.content,
+    invoice_number: expense.invoice_number,
+    category: expense.category,
+    amount: expense.amount,
+    image: expense.image,
+  };
+  if (expense.amount_formula) {
+    copy.amount_formula = expense.amount_formula;
+  }
+  if (expense.ocr_lines?.length) {
+    copy.ocr_lines = expense.ocr_lines.map((item) => ({
+      text: item.text,
+      bbox: { ...item.bbox },
+    }));
+  }
+  return copy;
+}
+
+function recordDeletedExpense(expense, index) {
+  deletedExpenses.push({ expense: cloneExpense(expense), index });
+  if (deletedExpenses.length > MAX_UNDO_DELETE) {
+    deletedExpenses.shift();
+  }
+}
+
+function clearDeleteUndoStack() {
+  deletedExpenses.length = 0;
+}
+
+function removeExpense(expense, card) {
+  const index = expenses.findIndex((item) => item.id === expense.id);
+  if (index < 0) return;
+  recordDeletedExpense(expense, index);
+  recognizeRunIds.delete(expense.id);
+  expenses.splice(index, 1);
+  card.remove();
+  reindexCards();
+  updateUI();
+}
+
+function undoDeleteExpense() {
+  if (!deletedExpenses.length) return false;
+
+  const { expense, index } = deletedExpenses.pop();
+  const insertAt = Math.min(index, expenses.length);
+  expenses.splice(insertAt, 0, expense);
+  createExpenseCard(expense, insertAt);
+  updateUI();
+  showToast(`已復原第 ${insertAt + 1} 筆明細`);
+  return true;
+}
+
+function createExpenseCard(expense, insertIndex = null) {
+  const node = template.content.cloneNode(true);
+  const card = node.querySelector(".expense-card");
+  card.dataset.id = expense.id;
+
+  const img = card.querySelector(".preview-img");
+  img.src = expense.image;
+
+  const imageBox = card.querySelector(".card-image");
+  imageBox.addEventListener("click", () => {
+    const index = card.querySelector(".index-num").textContent;
+    openImagePreview(expense, `憑證 #${index}`);
+  });
+
+  const dateInput = card.querySelector(".field-date");
+  dateInput.value = expense.date;
+  dateInput.addEventListener("change", (e) => {
+    expense.date = e.target.value;
+  });
+
+  const categorySelect = card.querySelector(".field-category");
+  categorySelect.value = expense.category;
+  categorySelect.addEventListener("change", (e) => {
+    expense.category = e.target.value;
+    refreshContentPlaceholders(expense);
+    if (previewExpense?.id === expense.id) {
+      previewFieldCategory.value = expense.category;
+    }
+  });
+
+  const invoiceInput = card.querySelector(".field-invoice");
+  invoiceInput.value = expense.invoice_number;
+  invoiceInput.addEventListener("input", (e) => {
+    expense.invoice_number = e.target.value;
+  });
+
+  const amountInput = card.querySelector(".field-amount");
+  amountInput.value = expense.amount || "";
+  amountInput.addEventListener("input", (e) => {
+    expense.amount = e.target.value;
+    delete expense.amount_formula;
+    updateUI();
+  });
+
+  const contentInput = card.querySelector(".field-content");
+  contentInput.value = expense.content;
+  updateContentPlaceholderInContainer(card, expense.category);
+  contentInput.addEventListener("input", (e) => {
+    expense.content = e.target.value;
+  });
+  bindContentTabSuggestion(
+    () => expense,
+    contentInput,
+    () => (previewExpense?.id === expense.id ? imagePreviewSidebar : null)
+  );
+  bindContentCopyButton(card);
+
+  card.querySelector(".btn-remove").addEventListener("click", () => {
+    removeExpense(expense, card);
+  });
+
+  if (insertIndex === null || insertIndex >= expenseList.children.length) {
+    expenseList.appendChild(node);
+  } else {
+    expenseList.insertBefore(node, expenseList.children[insertIndex]);
+  }
+  reindexCards();
+
+  hideCardRecognizeProgress(card);
+}
+
+async function addFiles(files, insertIndex = null) {
+  const imageFiles = Array.from(files).filter(
+    (file) => file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name)
+  );
+  if (!imageFiles.length) {
+    return false;
+  }
+
+  const queued = [];
+  let nextInsertAt = insertIndex;
+
+  for (const file of imageFiles) {
+    let image;
+    try {
+      image = await compressImage(file);
+    } catch (error) {
+      showToast(`${file.name}：${error.message}`, true);
+      continue;
+    }
+
+    const expense = {
+      id: ++idCounter,
+      date: todayISO(),
+      content: "",
+      invoice_number: "NA",
+      category: "Meal",
+      amount: "",
+      image,
+      _inAutoRecognizeBatch: true,
+    };
+
+    if (nextInsertAt === null || nextInsertAt >= expenses.length) {
+      expenses.push(expense);
+      createExpenseCard(expense);
+    } else {
+      expenses.splice(nextInsertAt, 0, expense);
+      createExpenseCard(expense, nextInsertAt);
+      nextInsertAt += 1;
+    }
+
+    queued.push(expense);
+  }
+
+  if (queued.length) {
+    beginAutoRecognizeBatch(queued.length);
+    queued.forEach(queueSmartRecognize);
+    dateSortActive = false;
+    amountSortActive = false;
+    updateSortButtonsUI();
+    updateUI();
+    const positionHint =
+      insertIndex !== null && insertIndex < expenses.length - queued.length
+        ? `（已插入第 ${insertIndex + 1} 筆位置）`
+        : "";
+    showToast(`已新增 ${queued.length} 張憑證${positionHint}，正在自動辨識…`);
+  }
+
+  return queued.length > 0;
+}
+
+function filesFromClipboardData(clipboardData) {
+  if (!clipboardData?.items) return [];
+  const files = [];
+  for (const item of clipboardData.items) {
+    if (item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  return files;
+}
+
+function isClipboardReadAvailable() {
+  return window.isSecureContext && typeof navigator.clipboard?.read === "function";
+}
+
+let awaitingButtonPaste = false;
+let awaitingButtonPasteTimer = null;
+
+function cancelAwaitingButtonPaste() {
+  awaitingButtonPaste = false;
+  dropzone?.classList.remove("awaiting-paste");
+  if (awaitingButtonPasteTimer) {
+    clearTimeout(awaitingButtonPasteTimer);
+    awaitingButtonPasteTimer = null;
+  }
+}
+
+function startAwaitingButtonPaste() {
+  cancelAwaitingButtonPaste();
+  awaitingButtonPaste = true;
+  dropzoneHovered = true;
+  dropzone?.classList.add("awaiting-paste");
+  dropzone?.focus({ preventScroll: true });
+  awaitingButtonPasteTimer = window.setTimeout(() => {
+    cancelAwaitingButtonPaste();
+    showToast("等待貼上已逾時，請再按一次按鈕", true);
+  }, 15000);
+
+  const message = isClipboardReadAvailable()
+    ? "請按 Ctrl+V（或 Shift+Insert）貼上圖片"
+    : "此網址無法直接讀取剪貼簿（需 HTTPS 或 localhost），請按 Ctrl+V 貼上圖片";
+  showToast(message);
+}
+
+async function filesFromClipboardApi() {
+  if (!navigator.clipboard?.read) {
+    throw new Error("瀏覽器不支援讀取剪貼簿");
+  }
+
+  const files = [];
+  const items = await navigator.clipboard.read();
+  for (const item of items) {
+    for (const type of item.types) {
+      if (!type.startsWith("image/")) continue;
+      const blob = await item.getType(type);
+      const ext = type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      files.push(new File([blob], `clipboard-${Date.now()}-${files.length}.${ext}`, { type }));
+    }
+  }
+  return files;
+}
+
+async function pasteImagesFromClipboard() {
+  if (!isClipboardReadAvailable()) {
+    startAwaitingButtonPaste();
+    return;
+  }
+
+  let files = [];
+  try {
+    files = await filesFromClipboardApi();
+  } catch {
+    startAwaitingButtonPaste();
+    return;
+  }
+
+  if (!files.length) {
+    showToast("剪貼簿沒有圖片", true);
+    return;
+  }
+
+  const added = await addFiles(files);
+  if (!added) {
+    showToast("剪貼簿沒有圖片", true);
+  }
+}
+
+function isDraftFile(file) {
+  if (isImageFile(file)) return false;
+  return /\.(expensio\.json|json)$/i.test(file.name) || file.type === "application/json";
+}
+
+function isImageFile(file) {
+  return file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name);
+}
+
+async function handleDroppedFiles(fileList, insertIndex = null) {
+  const files = Array.from(fileList);
+  const draftFiles = files.filter(isDraftFile);
+  const imageFiles = files.filter((file) => !isDraftFile(file) && isImageFile(file));
+
+  if (draftFiles.length > 1) {
+    showToast("一次只能載入一個草稿檔", true);
+    return;
+  }
+
+  if (draftFiles.length === 1) {
+    await loadDraftFile(draftFiles[0]);
+    if (imageFiles.length) {
+      await addFiles(imageFiles, insertIndex);
+    }
+    return;
+  }
+
+  if (imageFiles.length) {
+    await addFiles(imageFiles, insertIndex);
+    return;
+  }
+
+  showToast("請拖曳圖片或 Expensio 草稿 (.expensio.json)", true);
+}
+
+function isFileDragEvent(event) {
+  return [...(event.dataTransfer?.types || [])].includes("Files");
+}
+
+function isExpenseSortDragActive() {
+  return expenseList.querySelector(".sortable-chosen, .sortable-drag") !== null;
+}
+
+function getExpenseCardsInDomOrder() {
+  return [...expenseList.querySelectorAll(".expense-card")];
+}
+
+function computeInsertIndexFromPointer(clientX, clientY) {
+  const cards = getExpenseCardsInDomOrder();
+  if (!cards.length) return 0;
+
+  const entries = cards.map((card) => ({
+    card,
+    rect: card.getBoundingClientRect(),
+    index: [...expenseList.children].indexOf(card),
+  }));
+
+  entries.sort((a, b) => {
+    const rowThreshold = Math.min(a.rect.height, b.rect.height) * 0.45;
+    if (Math.abs(a.rect.top - b.rect.top) > rowThreshold) {
+      return a.rect.top - b.rect.top;
+    }
+    return a.rect.left - b.rect.left;
+  });
+
+  for (let i = 0; i < entries.length; i++) {
+    const { rect, index } = entries[i];
+    const centerX = rect.left + rect.width / 2;
+    const next = entries[i + 1];
+    const sameRow =
+      next && Math.abs(next.rect.top - rect.top) <= Math.min(rect.height, next.rect.height) * 0.45;
+
+    if (clientY < rect.top) {
+      return index;
+    }
+
+    if (clientY <= rect.bottom) {
+      if (clientX < centerX) {
+        return index;
+      }
+      if (!sameRow) {
+        return index + 1;
+      }
+      continue;
+    }
+  }
+
+  return entries[entries.length - 1].index + 1;
+}
+
+let dropInsertIndicator = null;
+let pendingDropInsertIndex = null;
+
+function ensureDropInsertIndicator() {
+  if (!dropInsertIndicator) {
+    dropInsertIndicator = document.createElement("div");
+    dropInsertIndicator.className = "drop-insert-indicator hidden";
+    dropInsertIndicator.setAttribute("aria-hidden", "true");
+    document.body.appendChild(dropInsertIndicator);
+  }
+  return dropInsertIndicator;
+}
+
+function isMultiColumnLayout() {
+  return currentLayoutCols > 1;
+}
+
+function showDropInsertIndicator(insertIndex) {
+  const indicator = ensureDropInsertIndicator();
+  const cards = getExpenseCardsInDomOrder();
+  const listRect = expenseList.getBoundingClientRect();
+  const isVertical = isMultiColumnLayout();
+  pendingDropInsertIndex = insertIndex;
+
+  expensesSection?.classList.add("file-drag-active");
+  expenseList.classList.add("is-file-dragover");
+  indicator.classList.toggle("is-vertical", isVertical);
+  indicator.classList.toggle("is-horizontal", !isVertical);
+
+  if (!cards.length) {
+    emptyState.classList.add("drop-target-active");
+    indicator.classList.add("hidden");
+    return;
+  }
+
+  emptyState.classList.remove("drop-target-active");
+
+  if (isVertical) {
+    const lineThickness = 4;
+    let anchorRect;
+
+    if (insertIndex >= cards.length) {
+      anchorRect = cards[cards.length - 1].getBoundingClientRect();
+      indicator.style.left = `${anchorRect.right - lineThickness / 2}px`;
+      indicator.style.top = `${anchorRect.top}px`;
+      indicator.style.width = `${lineThickness}px`;
+      indicator.style.height = `${anchorRect.height}px`;
+    } else {
+      anchorRect = cards[insertIndex].getBoundingClientRect();
+      indicator.style.left = `${anchorRect.left - lineThickness / 2}px`;
+      indicator.style.top = `${anchorRect.top}px`;
+      indicator.style.width = `${lineThickness}px`;
+      indicator.style.height = `${anchorRect.height}px`;
+    }
+  } else {
+    let top;
+    let left = listRect.left + 8;
+    let width = Math.max(listRect.width - 16, 120);
+
+    if (insertIndex >= cards.length) {
+      const lastRect = cards[cards.length - 1].getBoundingClientRect();
+      top = lastRect.bottom + 4;
+    } else {
+      const targetRect = cards[insertIndex].getBoundingClientRect();
+      top = targetRect.top - 4;
+      left = targetRect.left;
+      width = targetRect.width;
+    }
+
+    indicator.style.top = `${top}px`;
+    indicator.style.left = `${left}px`;
+    indicator.style.width = `${width}px`;
+    indicator.style.height = "";
+  }
+
+  indicator.dataset.insertIndex = String(insertIndex);
+  indicator.classList.remove("hidden");
+}
+
+function hideDropInsertIndicator() {
+  pendingDropInsertIndex = null;
+  expensesSection?.classList.remove("file-drag-active");
+  expenseList.classList.remove("is-file-dragover");
+  emptyState.classList.remove("drop-target-active");
+  dropInsertIndicator?.classList.add("hidden");
+}
+
+function initExpenseSectionFileDrop() {
+  if (!expensesSection) return;
+
+  expensesSection.addEventListener("dragenter", (event) => {
+    if (!isFileDragEvent(event) || isExpenseSortDragActive()) return;
+    event.preventDefault();
+  });
+
+  expensesSection.addEventListener("dragover", (event) => {
+    if (!isFileDragEvent(event) || isExpenseSortDragActive()) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+
+    const insertIndex = computeInsertIndexFromPointer(event.clientX, event.clientY);
+    showDropInsertIndicator(insertIndex);
+  });
+
+  expensesSection.addEventListener("dragleave", (event) => {
+    if (!isFileDragEvent(event)) return;
+    if (expensesSection.contains(event.relatedTarget)) return;
+    hideDropInsertIndicator();
+  });
+
+  expensesSection.addEventListener("drop", async (event) => {
+    if (!isFileDragEvent(event)) return;
+    event.preventDefault();
+
+    const insertIndex =
+      pendingDropInsertIndex ?? computeInsertIndexFromPointer(event.clientX, event.clientY);
+    hideDropInsertIndicator();
+
+    const files = [...event.dataTransfer.files];
+    const hasDraft = files.some(isDraftFile);
+    await handleDroppedFiles(files, hasDraft ? null : insertIndex);
+  });
+
+  document.addEventListener("dragend", hideDropInsertIndicator);
+}
+
+function getMissingContentIndices() {
+  const missing = [];
+  for (let i = 0; i < expenses.length; i++) {
+    if (!expenses[i].content.trim()) {
+      missing.push(i + 1);
+    }
+  }
+  return missing;
+}
+
+function validateExpenses() {
+  if (!expenses.length) {
+    showToast("請先上傳至少一張憑證", true);
+    return false;
+  }
+
+  for (let i = 0; i < expenses.length; i++) {
+    const item = expenses[i];
+    if (!item.date) {
+      showToast(`第 ${i + 1} 筆缺少日期`, true);
+      return false;
+    }
+    if (!isValidExpenseAmount(item.amount)) {
+      showToast(`第 ${i + 1} 筆金額格式不正確`, true);
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function buildPayload() {
+  return {
+    employee_name: employeeName.value.trim(),
+    expenses: expenses.map((item) => ({
+      date: item.date,
+      content: item.content.trim(),
+      invoice_number: item.invoice_number.trim() || "NA",
+      category: item.category,
+      amount: item.amount_formula
+        ? item.amount_formula
+        : typeof item.amount === "string" && item.amount.startsWith("=")
+          ? item.amount
+          : Number(item.amount),
+      image: item.image,
+    })),
+  };
+}
+
+function sanitizeFilename(name) {
+  return name.replace(/[\\/:*?"<>|]/g, "_").trim();
+}
+
+function buildDraft() {
+  return {
+    version: DRAFT_VERSION,
+    app: "Expensio",
+    saved_at: new Date().toISOString(),
+    employee_name: employeeName.value.trim(),
+    id_counter: idCounter,
+    expenses: expenses.map(({ id, date, content, invoice_number, category, amount, amount_formula, image, ocr_lines }) => {
+      const item = { id, date, content, invoice_number, category, amount, image };
+      if (amount_formula) item.amount_formula = amount_formula;
+      if (ocr_lines?.length) item.ocr_lines = ocr_lines;
+      return item;
+    }),
+  };
+}
+
+function saveDraft() {
+  if (!expenses.length) {
+    showToast("沒有可儲存的資料", true);
+    return;
+  }
+
+  const draft = buildDraft();
+  const blob = new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" });
+  const dateLabel = new Date().toISOString().slice(0, 10);
+  const namePart = sanitizeFilename(draft.employee_name);
+  const filename = namePart
+    ? `Expensio Draft - ${namePart} - ${dateLabel}.expensio.json`
+    : `Expensio Draft - ${dateLabel}.expensio.json`;
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+
+  showToast(`草稿已儲存（${expenses.length} 筆）`);
+}
+
+function validateDraft(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("檔案格式不正確");
+  }
+  if (data.app !== "Expensio") {
+    throw new Error("這不是 Expensio 草稿檔");
+  }
+  if (!Array.isArray(data.expenses)) {
+    throw new Error("草稿缺少費用資料");
+  }
+  if (!data.expenses.length) {
+    throw new Error("草稿沒有任何費用紀錄");
+  }
+  for (let i = 0; i < data.expenses.length; i++) {
+    const item = data.expenses[i];
+    if (!item.image) {
+      throw new Error(`草稿第 ${i + 1} 筆缺少憑證圖片`);
+    }
+  }
+}
+
+function restoreDraft(data) {
+  clearDeleteUndoStack();
+  expenses.length = 0;
+  expenseList.innerHTML = "";
+  idCounter = Number.isFinite(data.id_counter) ? data.id_counter : 0;
+  employeeName.value = data.employee_name || "";
+
+  for (const item of data.expenses) {
+    const expense = {
+      id: item.id ?? ++idCounter,
+      date: item.date || todayISO(),
+      content: item.content || "",
+      invoice_number: item.invoice_number || "NA",
+      category: item.category || "Meal",
+      amount: item.amount ?? "",
+      image: item.image,
+    };
+    if (item.amount_formula) {
+      expense.amount_formula = item.amount_formula;
+    }
+    if (item.ocr_lines?.length) {
+      expense.ocr_lines = item.ocr_lines;
+    }
+    idCounter = Math.max(idCounter, expense.id);
+    expenses.push(expense);
+    createExpenseCard(expense);
+  }
+
+  updateUI();
+}
+
+function clearDraft() {
+  if (!expenses.length) return;
+
+  const confirmed = window.confirm(
+    "確定要清除目前所有費用明細嗎？此動作無法復原。"
+  );
+  if (!confirmed) return;
+
+  clearDeleteUndoStack();
+  recognizeRunIds.clear();
+  autoRecognizeBatch = null;
+  expenses.length = 0;
+  expenseList.innerHTML = "";
+  idCounter = 0;
+  employeeName.value = "";
+  dateSortActive = false;
+  amountSortActive = false;
+  updateSortButtonsUI();
+  closeImagePreview();
+  closeExcelPreview();
+  updateUI();
+  showToast("已清除草稿");
+}
+
+async function loadDraftFile(file) {
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+    validateDraft(data);
+  } catch (error) {
+    showToast(error.message || "無法讀取草稿檔", true);
+    return;
+  }
+
+  if (expenses.length) {
+    const confirmed = window.confirm(
+      "目前已有未完成的資料，載入草稿會覆蓋現有內容。確定要繼續嗎？"
+    );
+    if (!confirmed) return;
+  }
+
+  restoreDraft(data);
+  showToast(`已載入草稿（${data.expenses.length} 筆）`);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatExcelPreviewDate(dateStr) {
+  if (!dateStr) return "";
+  const [year, month, day] = dateStr.split("-");
+  if (!year || !month || !day) return dateStr;
+  return `${month}-${day}-${year.slice(-2)}`;
+}
+
+function buildExcelPreviewTitle(reportDateStr, name) {
+  const reportDate = reportDateStr ? new Date(`${reportDateStr}T00:00:00`) : new Date();
+  const monthLabel = reportDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const trimmedName = name.trim();
+  if (trimmedName) {
+    return `MONTHLY EXPENSES - ${monthLabel} - ${trimmedName}`;
+  }
+  return `MONTHLY EXPENSES - ${monthLabel}`;
+}
+
+function getExcelAmountDisplay(item) {
+  const raw = item.amount_formula ?? item.amount;
+  if (typeof raw === "string" && raw.startsWith("=")) {
+    return raw;
+  }
+  const num = Number(raw);
+  if (Number.isNaN(num)) return "";
+  return num.toLocaleString("en-US");
+}
+
+function renderExcelPreviewTable(options = {}) {
+  const { interactive = false, highlightIndex = -1 } = options;
+  const payload = buildPayload();
+  const title = buildExcelPreviewTitle(
+    payload.expenses[0]?.date || "",
+    payload.employee_name
+  );
+  const total = payload.expenses.reduce(
+    (sum, item) => sum + resolveExpenseAmount(item.amount),
+    0
+  );
+
+  const dataRows = payload.expenses
+    .map((item, index) => {
+      const invoice = (item.invoice_number || "NA").trim() || "NA";
+      const rowClasses = [];
+      if (interactive) {
+        rowClasses.push("compare-row", "clickable-row");
+        if (index === highlightIndex) rowClasses.push("row-highlight");
+      }
+      const rowClassAttr = rowClasses.length ? ` class="${rowClasses.join(" ")}"` : "";
+      const rowAttrs = interactive
+        ? `${rowClassAttr} data-page="${index + 1}" role="button" tabindex="0"`
+        : rowClassAttr;
+      return `
+        <tr${rowAttrs}>
+          <td class="col-index">${index + 1}</td>
+          <td class="col-date">${escapeHtml(formatExcelPreviewDate(item.date))}</td>
+          <td class="col-event">${escapeHtml(item.content || "")}</td>
+          <td class="col-invoice">${escapeHtml(invoice)}</td>
+          <td class="col-category">${escapeHtml(item.category || "Meal")}</td>
+          <td class="col-amount">${escapeHtml(getExcelAmountDisplay(item))}</td>
+          <td class="col-eur"></td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="excel-preview-sheet">
+      <table class="excel-preview-table">
+        <colgroup>
+          <col class="col-index">
+          <col class="col-date">
+          <col class="col-event">
+          <col class="col-invoice">
+          <col class="col-category">
+          <col class="col-amount">
+          <col class="col-eur">
+        </colgroup>
+        <tbody>
+          <tr>
+            <td class="excel-preview-title" colspan="7">${escapeHtml(title)}</td>
+          </tr>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col">date</th>
+            <th scope="col">event</th>
+            <th scope="col">invoice number</th>
+            <th scope="col">category</th>
+            <th scope="col">amount<br>(in local currency 1)</th>
+            <th scope="col">amount<br>(in EUR currency 2)</th>
+          </tr>
+          ${dataRows}
+          <tr>
+            <td colspan="5"></td>
+            <td class="col-amount sum-cell">${escapeHtml(total.toLocaleString("en-US"))}</td>
+            <td class="col-eur sum-cell"></td>
+          </tr>
+          <tr class="excel-preview-legend">
+            <td colspan="7" class="legend-gap"></td>
+          </tr>
+          <tr class="excel-preview-legend">
+            <td colspan="2"></td>
+            <td>\\</td>
+            <td colspan="4"></td>
+          </tr>
+          <tr class="excel-preview-legend">
+            <td colspan="2"></td>
+            <td colspan="5">category: Transportation, office, Meal, exhibition, postage, hotel</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function openExcelPreview() {
+  if (!expenses.length) {
+    showToast("請先上傳至少一張憑證", true);
+    return;
+  }
+
+  excelPreviewBody.innerHTML = renderExcelPreviewTable();
+  excelPreview.classList.remove("hidden");
+  excelPreview.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+}
+
+function closeExcelPreview() {
+  excelPreview.classList.add("hidden");
+  excelPreview.setAttribute("aria-hidden", "true");
+  excelPreviewBody.innerHTML = "";
+  document.body.style.overflow = "";
+}
+
+function validateForPdfPreview() {
+  if (!validateExpenses()) return false;
+
+  const missingImages = expenses
+    .map((item, index) => (!item.image ? index + 1 : null))
+    .filter(Boolean);
+  if (missingImages.length) {
+    showToast(`第 ${missingImages.join("、")} 筆缺少憑證圖片，無法預覽 PDF`, true);
+    return false;
+  }
+  return true;
+}
+
+function revokeBlobUrl(url) {
+  if (url) URL.revokeObjectURL(url);
+}
+
+async function fetchPdfBlob() {
+  const response = await fetch(`${API_BASE}/api/preview/pdf`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(buildPayload()),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    throw new Error(formatApiError(errorBody?.detail, response.status));
+  }
+
+  return response.blob();
+}
+
+function setPdfPreviewLoading(isLoading) {
+  pdfPreviewLoading.classList.toggle("hidden", !isLoading);
+}
+
+async function openPdfPreview() {
+  if (!validateForPdfPreview()) return;
+
+  pdfPreview.classList.remove("hidden");
+  pdfPreview.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+  setPdfPreviewLoading(true);
+  pdfPreviewFrame.src = "";
+  revokeBlobUrl(pdfPreviewBlobUrl);
+  pdfPreviewBlobUrl = null;
+
+  previewPdfBtn.disabled = true;
+
+  try {
+    const blob = await fetchPdfBlob();
+    pdfPreviewBlobUrl = URL.createObjectURL(blob);
+    pdfPreviewFrame.src = pdfPreviewBlobUrl;
+    setPdfPreviewLoading(false);
+  } catch (error) {
+    closePdfPreview();
+    const message =
+      error.message === "Failed to fetch" || error.name === "TypeError"
+        ? `無法連接後端。${BACKEND_HINT}`
+        : error.message || "PDF 預覽失敗";
+    showToast(message, true);
+  } finally {
+    updateUI();
+  }
+}
+
+function closePdfPreview() {
+  pdfPreview.classList.add("hidden");
+  pdfPreview.setAttribute("aria-hidden", "true");
+  pdfPreviewFrame.src = "";
+  setPdfPreviewLoading(false);
+  revokeBlobUrl(pdfPreviewBlobUrl);
+  pdfPreviewBlobUrl = null;
+  document.body.style.overflow = "";
+}
+
+function goToComparePage(pageNum) {
+  if (!comparePdfBlobUrl) return;
+
+  comparePreviewExcel.querySelectorAll(".compare-row").forEach((row) => {
+    row.classList.toggle("row-highlight", Number(row.dataset.page) === pageNum);
+  });
+  comparePreviewFrame.src = `${comparePdfBlobUrl}#page=${pageNum}`;
+}
+
+function bindCompareRowClicks() {
+  comparePreviewExcel.querySelectorAll(".compare-row").forEach((row) => {
+    row.addEventListener("click", () => goToComparePage(Number(row.dataset.page)));
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        goToComparePage(Number(row.dataset.page));
+      }
+    });
+  });
+}
+
+function setComparePreviewLoading(isLoading) {
+  comparePreviewLoading.classList.toggle("hidden", !isLoading);
+  comparePreviewPanels.classList.toggle("hidden", isLoading);
+}
+
+async function openComparePreview() {
+  if (!validateForPdfPreview()) return;
+
+  comparePreview.classList.remove("hidden");
+  comparePreview.setAttribute("aria-hidden", "false");
+  document.body.style.overflow = "hidden";
+  setComparePreviewLoading(true);
+  comparePreviewExcel.innerHTML = "";
+  comparePreviewFrame.src = "";
+  revokeBlobUrl(comparePdfBlobUrl);
+  comparePdfBlobUrl = null;
+
+  previewCompareBtn.disabled = true;
+
+  try {
+    const blob = await fetchPdfBlob();
+    comparePdfBlobUrl = URL.createObjectURL(blob);
+    comparePreviewExcel.innerHTML = renderExcelPreviewTable({
+      interactive: true,
+      highlightIndex: 0,
+    });
+    bindCompareRowClicks();
+    comparePreviewFrame.src = comparePdfBlobUrl;
+    setComparePreviewLoading(false);
+  } catch (error) {
+    closeComparePreview();
+    const message =
+      error.message === "Failed to fetch" || error.name === "TypeError"
+        ? `無法連接後端。${BACKEND_HINT}`
+        : error.message || "對比預覽失敗";
+    showToast(message, true);
+  } finally {
+    updateUI();
+  }
+}
+
+function closeComparePreview() {
+  comparePreview.classList.add("hidden");
+  comparePreview.setAttribute("aria-hidden", "true");
+  comparePreviewExcel.innerHTML = "";
+  comparePreviewFrame.src = "";
+  setComparePreviewLoading(false);
+  revokeBlobUrl(comparePdfBlobUrl);
+  comparePdfBlobUrl = null;
+  document.body.style.overflow = "";
+}
+
+async function downloadExport(endpoint) {
+  if (!validateExpenses()) return;
+
+  const missingContent = getMissingContentIndices();
+
+  const buttons = [exportExcel, exportPdf, exportWord];
+  buttons.forEach((btn) => (btn.disabled = true));
+
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildPayload()),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => null);
+      const message = formatApiError(errorBody?.detail, response.status);
+      throw new Error(message);
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="(.+)"/);
+    const filename = match ? match[1] : "expense-export";
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+
+    if (missingContent.length) {
+      showToast(
+        `匯出成功（注意：第 ${missingContent.join("、")} 筆缺少內容）`,
+        false,
+        true
+      );
+    } else {
+      showToast("匯出成功");
+    }
+  } catch (error) {
+    const message =
+      error.message === "Failed to fetch" || error.name === "TypeError"
+        ? `無法連接後端。${BACKEND_HINT}`
+        : error.message || "匯出失敗";
+    showToast(message, true);
+  } finally {
+    updateUI();
+  }
+}
+
+dropzone.addEventListener("click", (event) => {
+  if (event.target.closest("button")) return;
+  fileInput.click();
+});
+
+dropzone.addEventListener("mouseenter", () => {
+  dropzoneHovered = true;
+  const active = document.activeElement;
+  if (!active?.closest("input, textarea, select")) {
+    dropzone.focus({ preventScroll: true });
+  }
+});
+
+dropzone.addEventListener("mouseleave", () => {
+  dropzoneHovered = false;
+});
+
+document.addEventListener(
+  "paste",
+  async (event) => {
+    if (!dropzoneHovered && !awaitingButtonPaste) return;
+    if (event.target.closest("input, textarea, select")) return;
+    const files = filesFromClipboardData(event.clipboardData);
+    if (!files.length) return;
+    event.preventDefault();
+    cancelAwaitingButtonPaste();
+    await addFiles(files);
+  },
+  true
+);
+
+function bindPasteImageButton(btn) {
+  btn?.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    await pasteImagesFromClipboard();
+  });
+}
+
+bindPasteImageButton(pasteImageBtn);
+bindPasteImageButton(pasteImageFloatBtn);
+
+dropzone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropzone.classList.add("dragover");
+});
+
+dropzone.addEventListener("dragleave", () => {
+  dropzone.classList.remove("dragover");
+});
+
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("dragover");
+  handleDroppedFiles(e.dataTransfer.files);
+});
+
+fileInput.addEventListener("change", async (e) => {
+  const added = await addFiles(e.target.files);
+  if (!added) {
+    showToast("請選擇 JPG、PNG 等圖片檔案", true);
+  }
+  fileInput.value = "";
+});
+
+previewExcelBtn.addEventListener("click", openExcelPreview);
+previewPdfBtn.addEventListener("click", openPdfPreview);
+previewCompareBtn.addEventListener("click", openComparePreview);
+excelPreviewClose.addEventListener("click", closeExcelPreview);
+excelPreviewBackdrop.addEventListener("click", closeExcelPreview);
+pdfPreviewClose.addEventListener("click", closePdfPreview);
+pdfPreviewBackdrop.addEventListener("click", closePdfPreview);
+comparePreviewClose.addEventListener("click", closeComparePreview);
+comparePreviewBackdrop.addEventListener("click", closeComparePreview);
+exportExcel.addEventListener("click", () => downloadExport("/api/export/excel"));
+exportPdf.addEventListener("click", () => downloadExport("/api/export/pdf"));
+exportWord.addEventListener("click", () => downloadExport("/api/export/word"));
+saveDraftBtn.addEventListener("click", saveDraft);
+clearDraftBtn.addEventListener("click", clearDraft);
+layoutToggleGroup?.addEventListener("click", (event) => {
+  const btn = event.target.closest(".toggle-btn");
+  if (!btn) return;
+  const cols = Number(btn.dataset.cols);
+  if (cols === currentLayoutCols) return;
+  setLayoutCols(cols);
+});
+sortByDateBtn.addEventListener("click", sortExpensesByDate);
+sortByAmountBtn.addEventListener("click", sortExpensesByAmount);
+loadDraftBtn.addEventListener("click", () => draftInput.click());
+draftInput.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (file) await loadDraftFile(file);
+  draftInput.value = "";
+});
+
+imagePreviewClose.addEventListener("click", closeImagePreview);
+imagePreviewBackdrop.addEventListener("click", closeImagePreview);
+runOcrBtn.addEventListener("click", runOcrOnPreview);
+clearOcrBtn.addEventListener("click", clearOcrCache);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !excelPreview.classList.contains("hidden")) {
+    closeExcelPreview();
+    return;
+  }
+  if (e.key === "Escape" && !pdfPreview.classList.contains("hidden")) {
+    closePdfPreview();
+    return;
+  }
+  if (e.key === "Escape" && !comparePreview.classList.contains("hidden")) {
+    closeComparePreview();
+    return;
+  }
+  if (e.key === "Escape" && !imagePreview.classList.contains("hidden")) {
+    closeImagePreview();
+    return;
+  }
+
+  const isUndo = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey;
+  if (!isUndo) return;
+  if (e.target.closest("input, textarea, select")) return;
+
+  e.preventDefault();
+  undoDeleteExpense();
+});
+
+function updateBackToTopVisibility() {
+  if (!floatingActions) return;
+  floatingActions.classList.toggle("hidden", window.scrollY < 240);
+}
+
+backToTopBtn?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+window.addEventListener("scroll", updateBackToTopVisibility, { passive: true });
+
+checkBackend();
+initTheme();
+initPreviewFormBindings();
+initExpenseListSortable();
+initExpenseSectionFileDrop();
+loadLayoutPreference();
+updateBackToTopVisibility();
+updateUI();
