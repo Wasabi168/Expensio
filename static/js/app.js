@@ -220,7 +220,7 @@ function formatApiError(detail, status) {
     return detail;
   }
   if (status === 404) {
-    return `找不到匯出 API。${BACKEND_HINT}`;
+    return `找不到 API（HTTP 404）。${BACKEND_HINT}`;
   }
   return `匯出失敗（HTTP ${status || "未知"}）`;
 }
@@ -2341,11 +2341,19 @@ function revokeBlobUrl(url) {
 }
 
 async function fetchPdfBlob() {
-  const response = await fetch(`${API_BASE}/api/preview/pdf`, {
+  const payload = JSON.stringify(buildPayload());
+  const requestInit = {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildPayload()),
-  });
+    body: payload,
+  };
+
+  let response = await fetch(`${API_BASE}/api/preview/pdf`, requestInit);
+
+  // 舊版後端可能尚未部署 preview 端點，改走 export 端點（內容相同）
+  if (response.status === 404) {
+    response = await fetch(`${API_BASE}/api/export/pdf`, requestInit);
+  }
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null);
