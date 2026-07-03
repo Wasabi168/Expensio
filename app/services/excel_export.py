@@ -94,15 +94,17 @@ def generate_expense_report(
         else:
             amount_value = float(amount)
 
+        is_eur = expense.get("amount_currency") == "EUR"
         values = [
             f"=ROW()-2",
             expense_date,
             expense.get("content", ""),
             expense.get("invoice_number", "NA") or "NA",
             expense.get("category", "Meal"),
-            amount_value,
-            None,
+            None if is_eur else amount_value,
+            amount_value if is_eur else None,
         ]
+        eur_format = "[$€-407]#,##0"
         for col, value in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col, value=value)
             cell.font = DATA_FONT
@@ -110,8 +112,10 @@ def generate_expense_report(
             cell.alignment = CENTER if col in (1, 2, 4, 5, 6, 7) else LEFT_WRAP
             if col == 2:
                 cell.number_format = "mm-dd-yy"
-            if col == 6:
+            if col == 6 and value is not None:
                 cell.number_format = currency_format
+            if col == 7 and value is not None:
+                cell.number_format = eur_format
 
     sum_cell = ws.cell(row=sum_row, column=6, value=f"=SUM(F{DATA_START_ROW}:F{data_end_row})")
     sum_cell.font = SUM_FONT
@@ -123,6 +127,7 @@ def generate_expense_report(
     eur_sum_cell.font = SUM_FONT
     eur_sum_cell.border = ALL_BORDERS
     eur_sum_cell.fill = GRAY_FILL
+    eur_sum_cell.number_format = "[$€-407]#,##0"
 
     ws.cell(row=legend_row, column=3, value="\\")
     ws.cell(

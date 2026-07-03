@@ -573,6 +573,15 @@ body.layout-cols-4 > .expense-card.sortable-fallback .form-grid {
   grid-column: 1 / -1;
 }
 
+.field-amount-label-toggle {
+  cursor: pointer;
+  user-select: none;
+}
+
+.field-amount-label-toggle:hover {
+  color: var(--text);
+}
+
 .card-recognize-status {
   margin-top: 0.75rem;
   display: flex;

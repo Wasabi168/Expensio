@@ -56,6 +56,7 @@ class ExpenseItem(BaseModel):
     invoice_number: str = "NA"
     category: str = "Meal"
     amount: float | str
+    amount_currency: str = "NTD"
     image: str = Field(default="", description="Base64 data URL or raw base64 image")
 
 

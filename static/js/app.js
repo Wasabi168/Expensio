@@ -118,6 +118,10 @@ const CONTENT_SUGGESTIONS = {
 
 const GOOGLE_MAPS_KM_RATE = 9;
 const AMOUNT_FORMULA_PATTERN = /^=\d+(?:\.\d+)?\*\d+(?:\.\d+)?$/;
+const AMOUNT_CURRENCY_LABELS = {
+  NTD: "金額 (NT$)",
+  EUR: "金額 (EUR€)",
+};
 
 let ocrRunId = 0;
 let previewExpense = null;
@@ -251,6 +255,51 @@ function isValidExpenseAmount(amount) {
     return AMOUNT_FORMULA_PATTERN.test(amount);
   }
   return !Number.isNaN(Number(amount));
+}
+
+function getExpenseAmountCurrency(expense) {
+  return expense?.amount_currency === "EUR" ? "EUR" : "NTD";
+}
+
+function getAmountCurrencyLabel(currency) {
+  return AMOUNT_CURRENCY_LABELS[currency === "EUR" ? "EUR" : "NTD"];
+}
+
+function toggleExpenseAmountCurrency(expense) {
+  expense.amount_currency = getExpenseAmountCurrency(expense) === "EUR" ? "NTD" : "EUR";
+  return expense.amount_currency;
+}
+
+function updateAmountCurrencyLabelInContainer(container, currency) {
+  const label = container?.querySelector(".field-amount-label");
+  if (!label) return;
+  label.textContent = getAmountCurrencyLabel(currency);
+  label.dataset.currency = currency;
+}
+
+function syncAmountCurrencyForExpense(expense) {
+  const currency = getExpenseAmountCurrency(expense);
+  updateAmountCurrencyLabelInContainer(getExpenseCard(expense), currency);
+  if (previewExpense?.id === expense.id) {
+    updateAmountCurrencyLabelInContainer(imagePreviewSidebar, currency);
+  }
+}
+
+function bindAmountCurrencyToggle(container, getExpense) {
+  const label = container?.querySelector(".field-amount-label");
+  if (!label || label.dataset.currencyToggleBound === "1") return;
+  label.dataset.currencyToggleBound = "1";
+  label.classList.add("field-amount-label-toggle");
+  label.title = "雙擊切換幣別";
+  label.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    const expense = getExpense();
+    if (!expense) return;
+    const currency = toggleExpenseAmountCurrency(expense);
+    syncAmountCurrencyForExpense(expense);
+    showToast(currency === "EUR" ? "已切換為 EUR€" : "已切換為 NT$");
+    updateUI();
+  });
 }
 
 function updateUI() {
@@ -660,6 +709,7 @@ function syncExpenseFormToContainer(expense, container) {
   if (categorySelect) categorySelect.value = expense.category || "Meal";
   if (invoiceInput) invoiceInput.value = expense.invoice_number ?? "";
   if (amountInput) amountInput.value = expense.amount || "";
+  updateAmountCurrencyLabelInContainer(container, getExpenseAmountCurrency(expense));
   if (contentInput) {
     contentInput.value = expense.content || "";
     updateContentPlaceholderInContainer(container, expense.category || "Meal");
@@ -711,6 +761,7 @@ function initPreviewFormBindings() {
   );
 
   bindContentCopyButton(imagePreviewSidebar);
+  bindAmountCurrencyToggle(imagePreviewSidebar, () => previewExpense);
 }
 
 function openImagePreview(expense, caption = "") {
@@ -1514,6 +1565,9 @@ function cloneExpense(expense) {
   if (expense.amount_formula) {
     copy.amount_formula = expense.amount_formula;
   }
+  if (expense.amount_currency === "EUR") {
+    copy.amount_currency = "EUR";
+  }
   if (expense.ocr_lines?.length) {
     copy.ocr_lines = expense.ocr_lines.map((item) => ({
       text: item.text,
@@ -1595,6 +1649,8 @@ function createExpenseCard(expense, insertIndex = null) {
 
   const amountInput = card.querySelector(".field-amount");
   amountInput.value = expense.amount || "";
+  updateAmountCurrencyLabelInContainer(card, getExpenseAmountCurrency(expense));
+  bindAmountCurrencyToggle(card, () => expense);
   amountInput.addEventListener("input", (e) => {
     expense.amount = e.target.value;
     delete expense.amount_formula;
@@ -2036,6 +2092,7 @@ function buildPayload() {
         : typeof item.amount === "string" && item.amount.startsWith("=")
           ? item.amount
           : Number(item.amount),
+      amount_currency: getExpenseAmountCurrency(item),
       image: item.image,
     })),
   };
@@ -2052,9 +2109,10 @@ function buildDraft() {
     saved_at: new Date().toISOString(),
     employee_name: employeeName.value.trim(),
     id_counter: idCounter,
-    expenses: expenses.map(({ id, date, content, invoice_number, category, amount, amount_formula, image, ocr_lines }) => {
+    expenses: expenses.map(({ id, date, content, invoice_number, category, amount, amount_formula, amount_currency, image, ocr_lines }) => {
       const item = { id, date, content, invoice_number, category, amount, image };
       if (amount_formula) item.amount_formula = amount_formula;
+      if (amount_currency === "EUR") item.amount_currency = "EUR";
       if (ocr_lines?.length) item.ocr_lines = ocr_lines;
       return item;
     }),
@@ -2125,6 +2183,9 @@ function restoreDraft(data) {
     };
     if (item.amount_formula) {
       expense.amount_formula = item.amount_formula;
+    }
+    if (item.amount_currency === "EUR") {
+      expense.amount_currency = "EUR";
     }
     if (item.ocr_lines?.length) {
       expense.ocr_lines = item.ocr_lines;
@@ -2224,14 +2285,18 @@ function renderExcelPreviewTable(options = {}) {
     payload.expenses[0]?.date || "",
     payload.employee_name
   );
-  const total = payload.expenses.reduce(
-    (sum, item) => sum + resolveExpenseAmount(item.amount),
-    0
-  );
+  const totalNtd = payload.expenses
+    .filter((item) => getExpenseAmountCurrency(item) !== "EUR")
+    .reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
+  const totalEur = payload.expenses
+    .filter((item) => getExpenseAmountCurrency(item) === "EUR")
+    .reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
 
   const dataRows = payload.expenses
     .map((item, index) => {
       const invoice = (item.invoice_number || "NA").trim() || "NA";
+      const amountDisplay = escapeHtml(getExcelAmountDisplay(item));
+      const isEur = getExpenseAmountCurrency(item) === "EUR";
       const rowClasses = [];
       if (interactive) {
         rowClasses.push("compare-row", "clickable-row");
@@ -2248,8 +2313,8 @@ function renderExcelPreviewTable(options = {}) {
           <td class="col-event">${escapeHtml(item.content || "")}</td>
           <td class="col-invoice">${escapeHtml(invoice)}</td>
           <td class="col-category">${escapeHtml(item.category || "Meal")}</td>
-          <td class="col-amount">${escapeHtml(getExcelAmountDisplay(item))}</td>
-          <td class="col-eur"></td>
+          <td class="col-amount">${isEur ? "" : amountDisplay}</td>
+          <td class="col-eur">${isEur ? amountDisplay : ""}</td>
         </tr>
       `;
     })
@@ -2283,8 +2348,8 @@ function renderExcelPreviewTable(options = {}) {
           ${dataRows}
           <tr>
             <td colspan="5"></td>
-            <td class="col-amount sum-cell">${escapeHtml(total.toLocaleString("en-US"))}</td>
-            <td class="col-eur sum-cell"></td>
+            <td class="col-amount sum-cell">${escapeHtml(totalNtd.toLocaleString("en-US"))}</td>
+            <td class="col-eur sum-cell">${totalEur ? escapeHtml(totalEur.toLocaleString("en-US")) : ""}</td>
           </tr>
           <tr class="excel-preview-legend">
             <td colspan="7" class="legend-gap"></td>
