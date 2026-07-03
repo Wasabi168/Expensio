@@ -261,6 +261,33 @@ function getExpenseAmountCurrency(expense) {
   return expense?.amount_currency === "EUR" ? "EUR" : "NTD";
 }
 
+function getExpenseTotalsByCurrency(items) {
+  let totalNtd = 0;
+  let totalEur = 0;
+  for (const item of items) {
+    const amount = resolveExpenseAmount(item.amount);
+    if (getExpenseAmountCurrency(item) === "EUR") {
+      totalEur += amount;
+    } else {
+      totalNtd += amount;
+    }
+  }
+  return { totalNtd, totalEur };
+}
+
+function formatFooterTotalsText(count, items) {
+  const { totalNtd, totalEur } = getExpenseTotalsByCurrency(items);
+  const hasEur = items.some((item) => getExpenseAmountCurrency(item) === "EUR");
+  if (!hasEur) {
+    return `共 ${count} 筆，合計 NT$ ${totalNtd.toLocaleString()}`;
+  }
+  const hasNtd = items.some((item) => getExpenseAmountCurrency(item) !== "EUR");
+  if (hasNtd) {
+    return `共 ${count} 筆，合計 NT$ ${totalNtd.toLocaleString()}、EUR€ ${totalEur.toLocaleString()}`;
+  }
+  return `共 ${count} 筆，合計 EUR€ ${totalEur.toLocaleString()}`;
+}
+
 function getAmountCurrencyLabel(currency) {
   return AMOUNT_CURRENCY_LABELS[currency === "EUR" ? "EUR" : "NTD"];
 }
@@ -311,8 +338,7 @@ function updateUI() {
     uploadSection.classList.toggle("hidden", count > 0);
   }
 
-  const total = expenses.reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
-  footerInfo.textContent = `共 ${count} 筆，合計 NT$ ${total.toLocaleString()}`;
+  footerInfo.textContent = formatFooterTotalsText(count, expenses);
 
   const hasItems = count > 0;
   const allHaveImages = hasItems && expenses.every((item) => item.image);
@@ -2285,12 +2311,7 @@ function renderExcelPreviewTable(options = {}) {
     payload.expenses[0]?.date || "",
     payload.employee_name
   );
-  const totalNtd = payload.expenses
-    .filter((item) => getExpenseAmountCurrency(item) !== "EUR")
-    .reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
-  const totalEur = payload.expenses
-    .filter((item) => getExpenseAmountCurrency(item) === "EUR")
-    .reduce((sum, item) => sum + resolveExpenseAmount(item.amount), 0);
+  const { totalNtd, totalEur } = getExpenseTotalsByCurrency(payload.expenses);
 
   const dataRows = payload.expenses
     .map((item, index) => {
