@@ -2723,8 +2723,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 function updateBackToTopVisibility() {
-  if (!floatingActions) return;
-  floatingActions.classList.toggle("hidden", window.scrollY < 240);
+  if (!backToTopBtn) return;
+  backToTopBtn.classList.toggle("hidden", window.scrollY < 240);
 }
 
 backToTopBtn?.addEventListener("click", () => {

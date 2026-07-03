@@ -982,6 +982,10 @@ body.layout-cols-4 > .expense-card.sortable-fallback .form-grid {
   border-color: var(--primary);
 }
 
+.floating-action-btn.hidden {
+  display: none;
+}
+
 .floating-action-icon {
   width: 1.125rem;
   height: 1.125rem;
