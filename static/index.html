@@ -15,7 +15,7 @@
       } catch (e) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/style.css?v=4">
+  <link rel="stylesheet" href="/static/css/style.css?v=5">
 </head>
 <body>
   <div class="app">
@@ -80,6 +80,15 @@
           <div class="section-header-top">
             <h2>費用明細 <span class="count-badge" id="expenseCount">0</span></h2>
             <div class="section-header-actions">
+              <div class="search-expand" id="expenseSearchWrap">
+                <button type="button" class="search-expand-btn" id="expenseSearchBtn" aria-label="搜尋明細" title="搜尋明細" disabled>
+                  <svg class="search-expand-icon" viewBox="0 0 20 20" aria-hidden="true">
+                    <circle cx="8.5" cy="8.5" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M12.5 12.5L17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <input type="search" class="search-expand-input" id="expenseSearchInput" placeholder="搜尋明細…" aria-label="搜尋明細" disabled autocomplete="off">
+              </div>
               <div class="toggle-group" id="layoutToggleGroup" role="group" aria-label="明細欄位配置">
                 <button type="button" class="toggle-btn active" data-cols="1" title="單欄直向排列" aria-label="單欄直向排列" aria-pressed="true">
                   <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
@@ -133,6 +142,9 @@
           <p class="section-desc" id="sectionDesc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置</p>
         </div>
         <div id="expenseList" class="expense-list layout-cols-1"></div>
+        <div id="searchEmptyState" class="search-empty-state hidden">
+          <p>找不到符合「<span id="searchEmptyQuery"></span>」的明細</p>
+        </div>
         <div id="emptyState" class="empty-state">
           <p>尚未新增任何憑證，請拖曳圖片到上方區域或此處</p>
         </div>
@@ -353,6 +365,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="/static/js/app.js?v=4"></script>
+  <script src="/static/js/app.js?v=5"></script>
 </body>
 </html>

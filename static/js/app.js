@@ -43,6 +43,11 @@ const layoutToggleGroup = document.getElementById("layoutToggleGroup");
 const sectionDesc = document.getElementById("sectionDesc");
 const sortByDateBtn = document.getElementById("sortByDate");
 const sortByAmountBtn = document.getElementById("sortByAmount");
+const expenseSearchWrap = document.getElementById("expenseSearchWrap");
+const expenseSearchBtn = document.getElementById("expenseSearchBtn");
+const expenseSearchInput = document.getElementById("expenseSearchInput");
+const searchEmptyState = document.getElementById("searchEmptyState");
+const searchEmptyQuery = document.getElementById("searchEmptyQuery");
 const draftInput = document.getElementById("draftInput");
 const imagePreview = document.getElementById("imagePreview");
 const imagePreviewStage = document.getElementById("imagePreviewStage");
@@ -139,6 +144,7 @@ let currentViewMode = "cards";
 let expenseListSortable = null;
 let activeSortColumn = null;
 let sortAsc = true;
+let searchQuery = "";
 
 function isTableViewMode() {
   return currentViewMode === "table";
@@ -336,7 +342,8 @@ function bindAmountCurrencyToggle(container, getExpense) {
 
 function updateUI() {
   const count = expenses.length;
-  expenseCount.textContent = count;
+  updateExpenseCountBadge();
+  updateSearchEmptyState();
   emptyState.classList.toggle("hidden", count > 0);
   if (uploadSection) {
     uploadSection.hidden = count > 0;
@@ -359,6 +366,110 @@ function updateUI() {
   sortByAmountBtn.disabled = count < 2 || isTableViewMode();
   sortByDateBtn.classList.toggle("hidden", isTableViewMode());
   sortByAmountBtn.classList.toggle("hidden", isTableViewMode());
+  expenseSearchBtn.disabled = !hasItems;
+  expenseSearchInput.disabled = !hasItems;
+  applyExpenseSearchFilter();
+}
+
+function getNormalizedSearchQuery() {
+  return searchQuery.trim().toLowerCase();
+}
+
+function isSearchActive() {
+  return getNormalizedSearchQuery().length > 0;
+}
+
+function getExpenseSearchText(expense, index) {
+  const parts = [
+    String(index + 1),
+    expense.date || "",
+    formatExcelPreviewDate(expense.date),
+    expense.category || "",
+    expense.invoice_number || "",
+    expense.content || "",
+    String(expense.amount ?? ""),
+    expense.amount_formula || "",
+    getExcelAmountDisplay(expense),
+  ];
+  return parts.join(" ").toLowerCase();
+}
+
+function expenseMatchesSearch(expense, index) {
+  const query = getNormalizedSearchQuery();
+  if (!query) return true;
+  return getExpenseSearchText(expense, index).includes(query);
+}
+
+function getSearchFilteredExpenses() {
+  if (!isSearchActive()) return expenses;
+  return expenses.filter((expense, index) => expenseMatchesSearch(expense, index));
+}
+
+function updateExpenseCountBadge() {
+  const total = expenses.length;
+  if (!total || !isSearchActive()) {
+    expenseCount.textContent = String(total);
+    return;
+  }
+  const visible = getSearchFilteredExpenses().length;
+  expenseCount.textContent = visible === total ? String(total) : `${visible} / ${total}`;
+}
+
+function updateSearchEmptyState() {
+  if (!searchEmptyState) return;
+  const total = expenses.length;
+  const query = getNormalizedSearchQuery();
+  const show = total > 0 && query && getSearchFilteredExpenses().length === 0;
+  searchEmptyState.classList.toggle("hidden", !show);
+  if (searchEmptyQuery) {
+    searchEmptyQuery.textContent = searchQuery.trim();
+  }
+}
+
+function applyExpenseSearchFilter() {
+  expenseSearchWrap?.classList.toggle("has-value", isSearchActive());
+
+  if (isTableViewMode()) {
+    if (expenses.length) {
+      renderExpenseListTable();
+    }
+  } else {
+    expenses.forEach((expense, index) => {
+      const card = getExpenseCard(expense);
+      if (!card) return;
+      card.classList.toggle("is-search-hidden", !expenseMatchesSearch(expense, index));
+    });
+  }
+
+  updateExpenseCountBadge();
+  updateSearchEmptyState();
+}
+
+function resetExpenseSearch() {
+  searchQuery = "";
+  if (expenseSearchInput) expenseSearchInput.value = "";
+}
+
+function initExpenseSearch() {
+  expenseSearchBtn?.addEventListener("click", () => {
+    if (expenseSearchInput?.disabled) return;
+    expenseSearchInput.focus();
+  });
+
+  expenseSearchInput?.addEventListener("input", () => {
+    searchQuery = expenseSearchInput.value;
+    applyExpenseSearchFilter();
+  });
+
+  expenseSearchInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!searchQuery) return;
+    event.preventDefault();
+    searchQuery = "";
+    expenseSearchInput.value = "";
+    applyExpenseSearchFilter();
+    expenseSearchInput.blur();
+  });
 }
 
 function applyCardLayoutClasses(cols) {
@@ -691,8 +802,9 @@ function renderExpenseListTable() {
     return;
   }
 
+  const displayExpenses = getSearchFilteredExpenses();
   const title = buildExcelPreviewTitle(expenses[0]?.date || "", employeeName.value);
-  const { totalNtd, totalEur } = getExpenseTotalsByCurrency(expenses);
+  const { totalNtd, totalEur } = getExpenseTotalsByCurrency(displayExpenses);
 
   const sortableHeaders = [
     { key: "index", label: "#" },
@@ -711,14 +823,15 @@ function renderExpenseListTable() {
     })
     .join("");
 
-  const dataRows = expenses
-    .map((item, index) => {
+  const dataRows = displayExpenses
+    .map((item) => {
+      const originalIndex = expenses.indexOf(item);
       const invoice = (item.invoice_number || "NA").trim() || "NA";
       const amountDisplay = escapeHtml(getExcelAmountDisplay(item));
       const isEur = getExpenseAmountCurrency(item) === "EUR";
       return `
         <tr>
-          <td class="col-index">${index + 1}</td>
+          <td class="col-index">${originalIndex + 1}</td>
           <td class="col-date">${escapeHtml(formatExcelPreviewDate(item.date))}</td>
           <td class="col-event">${escapeHtml(item.content || "")}</td>
           <td class="col-invoice">${escapeHtml(invoice)}</td>
@@ -764,6 +877,8 @@ function renderExpenseListTable() {
       if (column) sortExpensesByColumn(column);
     });
   });
+
+  updateSearchEmptyState();
 }
 
 function reindexCards() {
@@ -1958,6 +2073,7 @@ function createExpenseCard(expense, insertIndex = null) {
   dateInput.value = expense.date;
   dateInput.addEventListener("change", (e) => {
     expense.date = e.target.value;
+    applyExpenseSearchFilter();
   });
 
   const categorySelect = card.querySelector(".field-category");
@@ -1968,12 +2084,14 @@ function createExpenseCard(expense, insertIndex = null) {
     if (previewExpense?.id === expense.id) {
       previewFieldCategory.value = expense.category;
     }
+    applyExpenseSearchFilter();
   });
 
   const invoiceInput = card.querySelector(".field-invoice");
   invoiceInput.value = expense.invoice_number;
   invoiceInput.addEventListener("input", (e) => {
     expense.invoice_number = e.target.value;
+    applyExpenseSearchFilter();
   });
 
   const amountInput = card.querySelector(".field-amount");
@@ -1991,6 +2109,7 @@ function createExpenseCard(expense, insertIndex = null) {
   updateContentPlaceholderInContainer(card, expense.category);
   contentInput.addEventListener("input", (e) => {
     expense.content = e.target.value;
+    applyExpenseSearchFilter();
   });
   bindContentTabSuggestion(
     () => expense,
@@ -2011,6 +2130,7 @@ function createExpenseCard(expense, insertIndex = null) {
   reindexCards();
 
   hideCardRecognizeProgress(card);
+  applyExpenseSearchFilter();
 }
 
 async function addFiles(files, insertIndex = null) {
@@ -2494,6 +2614,7 @@ function validateDraft(data) {
 
 function restoreDraft(data) {
   clearDeleteUndoStack();
+  resetExpenseSearch();
   expenses.length = 0;
   expenseList.innerHTML = "";
   idCounter = Number.isFinite(data.id_counter) ? data.id_counter : 0;
@@ -2537,6 +2658,7 @@ function clearDraft() {
   clearDeleteUndoStack();
   recognizeRunIds.clear();
   autoRecognizeBatch = null;
+  resetExpenseSearch();
   expenses.length = 0;
   expenseList.innerHTML = "";
   idCounter = 0;
@@ -3066,6 +3188,7 @@ window.addEventListener("scroll", updateBackToTopVisibility, { passive: true });
 
 checkBackend();
 initTheme();
+initExpenseSearch();
 initPreviewFormBindings();
 initExpenseListSortable();
 initExpenseSectionFileDrop();
