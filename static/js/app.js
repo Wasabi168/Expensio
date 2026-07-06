@@ -494,7 +494,7 @@ function updateViewToggleUI() {
 function updateSectionDesc() {
   if (!sectionDesc) return;
   sectionDesc.textContent = isTableViewMode()
-    ? "唯讀檢視，版面與 Excel 匯出相同；點擊欄位標題可排序。若要編輯請切回卡片檢視"
+    ? "唯讀檢視，版面與匯出報表相同；點擊欄位標題可排序。若要編輯請切回卡片檢視"
     : "每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置";
 }
 
@@ -549,7 +549,7 @@ function setViewMode(mode, { silent = false, cols = currentLayoutCols } = {}) {
   updateUI();
 
   if (!silent) {
-    showToast(isTableViewMode() ? "已切換為 Excel 表格檢視（唯讀）" : `已切換為 ${currentLayoutCols} 欄顯示`);
+    showToast(isTableViewMode() ? "已切換為表格檢視（唯讀）" : `已切換為 ${currentLayoutCols} 欄顯示`);
   }
 }
 
