@@ -40,6 +40,7 @@ const saveDraftBtn = document.getElementById("saveDraft");
 const loadDraftBtn = document.getElementById("loadDraft");
 const clearDraftBtn = document.getElementById("clearDraft");
 const layoutToggleGroup = document.getElementById("layoutToggleGroup");
+const sectionDesc = document.getElementById("sectionDesc");
 const sortByDateBtn = document.getElementById("sortByDate");
 const sortByAmountBtn = document.getElementById("sortByAmount");
 const draftInput = document.getElementById("draftInput");
@@ -134,10 +135,14 @@ const LAYOUT_STORAGE_KEY = "expensio-layout-cols";
 const THEME_STORAGE_KEY = "expensio-theme";
 const themeToggle = document.getElementById("themeToggle");
 let currentLayoutCols = 1;
-let dateSortAsc = true;
-let amountSortAsc = true;
-let dateSortActive = false;
-let amountSortActive = false;
+let currentViewMode = "cards";
+let expenseListSortable = null;
+let activeSortColumn = null;
+let sortAsc = true;
+
+function isTableViewMode() {
+  return currentViewMode === "table";
+}
 
 function serializeOcrItems(items) {
   return items.map((item) => ({
@@ -350,32 +355,108 @@ function updateUI() {
   exportWord.disabled = !hasItems;
   saveDraftBtn.disabled = !hasItems;
   clearDraftBtn.disabled = !hasItems;
-  sortByDateBtn.disabled = count < 2;
-  sortByAmountBtn.disabled = count < 2;
+  sortByDateBtn.disabled = count < 2 || isTableViewMode();
+  sortByAmountBtn.disabled = count < 2 || isTableViewMode();
+  sortByDateBtn.classList.toggle("hidden", isTableViewMode());
+  sortByAmountBtn.classList.toggle("hidden", isTableViewMode());
+}
+
+function applyCardLayoutClasses(cols) {
+  const layoutClass = `layout-cols-${cols}`;
+  expenseList.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+  expenseList.classList.add(layoutClass);
+  document.body.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+  document.body.classList.add(layoutClass);
+}
+
+function updateViewToggleUI() {
+  layoutToggleGroup?.querySelectorAll(".toggle-btn").forEach((btn) => {
+    const isTableBtn = btn.dataset.view === "table";
+    const isActive = isTableBtn
+      ? isTableViewMode()
+      : !isTableViewMode() && Number(btn.dataset.cols) === currentLayoutCols;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
+function updateSectionDesc() {
+  if (!sectionDesc) return;
+  sectionDesc.textContent = isTableViewMode()
+    ? "唯讀檢視，版面與 Excel 匯出相同；點擊欄位標題可排序。若要編輯請切回卡片檢視"
+    : "每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置";
+}
+
+function saveViewPreference() {
+  try {
+    localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      isTableViewMode() ? "table" : String(currentLayoutCols)
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function renderAllExpenseCards() {
+  expenseList.innerHTML = "";
+  for (const expense of expenses) {
+    createExpenseCard(expense);
+  }
+}
+
+function setViewMode(mode, { silent = false, cols = currentLayoutCols } = {}) {
+  const nextMode = mode === "table" ? "table" : "cards";
+  if (nextMode === currentViewMode && (nextMode === "table" || cols === currentLayoutCols)) {
+    return;
+  }
+
+  if (nextMode === "table") {
+    if (!isTableViewMode()) {
+      syncExpensesFromDom();
+    }
+    currentViewMode = "table";
+    destroyExpenseListSortable();
+    expenseList.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+    expenseList.classList.add("view-mode-table");
+    document.body.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
+    renderExpenseListTable();
+  } else {
+    currentViewMode = "cards";
+    currentLayoutCols = [1, 2, 3, 4].includes(cols) ? cols : 1;
+    expenseList.classList.remove("view-mode-table");
+    renderAllExpenseCards();
+    applyCardLayoutClasses(currentLayoutCols);
+    destroyExpenseListSortable();
+    initExpenseListSortable();
+  }
+
+  updateViewToggleUI();
+  updateSectionDesc();
+  saveViewPreference();
+  updateSortButtonsUI();
+  updateUI();
+
+  if (!silent) {
+    showToast(isTableViewMode() ? "已切換為 Excel 表格檢視（唯讀）" : `已切換為 ${currentLayoutCols} 欄顯示`);
+  }
 }
 
 function setLayoutCols(cols, { silent = false } = {}) {
   const n = Number(cols);
   if (![1, 2, 3, 4].includes(n)) return;
 
-  currentLayoutCols = n;
-  const layoutClass = `layout-cols-${n}`;
-  expenseList.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
-  expenseList.classList.add(layoutClass);
-  document.body.classList.remove("layout-cols-1", "layout-cols-2", "layout-cols-3", "layout-cols-4");
-  document.body.classList.add(layoutClass);
-
-  layoutToggleGroup?.querySelectorAll(".toggle-btn").forEach((btn) => {
-    const isActive = Number(btn.dataset.cols) === n;
-    btn.classList.toggle("active", isActive);
-    btn.setAttribute("aria-pressed", String(isActive));
-  });
-
-  try {
-    localStorage.setItem(LAYOUT_STORAGE_KEY, String(n));
-  } catch {
-    // ignore storage errors
+  if (isTableViewMode()) {
+    setViewMode("cards", { silent, cols: n });
+    return;
   }
+
+  if (n === currentLayoutCols) return;
+
+  currentLayoutCols = n;
+  applyCardLayoutClasses(n);
+  updateViewToggleUI();
+  saveViewPreference();
 
   if (!silent) {
     showToast(`已切換為 ${n} 欄顯示`);
@@ -385,6 +466,10 @@ function setLayoutCols(cols, { silent = false } = {}) {
 function loadLayoutPreference() {
   try {
     const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (saved === "table") {
+      setViewMode("table", { silent: true });
+      return;
+    }
     if (saved && [1, 2, 3, 4].includes(Number(saved))) {
       setLayoutCols(Number(saved), { silent: true });
       return;
@@ -433,6 +518,16 @@ function initTheme() {
   });
 }
 
+function compareStrings(a, b, asc = true) {
+  const strA = String(a ?? "");
+  const strB = String(b ?? "");
+  if (!strA && !strB) return 0;
+  if (!strA) return 1;
+  if (!strB) return -1;
+  const cmp = strA.localeCompare(strB, undefined, { sensitivity: "base" });
+  return asc ? cmp : -cmp;
+}
+
 function compareExpensesByDate(a, b, asc = true) {
   const dateA = a.date || "";
   const dateB = b.date || "";
@@ -456,16 +551,83 @@ function compareExpensesByAmount(a, b, asc = true) {
   return a.id - b.id;
 }
 
+function compareExpensesByAmountNtd(a, b, asc = true) {
+  const aIsEur = getExpenseAmountCurrency(a) === "EUR";
+  const bIsEur = getExpenseAmountCurrency(b) === "EUR";
+  if (aIsEur && bIsEur) return a.id - b.id;
+  if (aIsEur) return 1;
+  if (bIsEur) return -1;
+  return compareExpensesByAmount(a, b, asc);
+}
+
+function compareExpensesByAmountEur(a, b, asc = true) {
+  const aIsEur = getExpenseAmountCurrency(a) === "EUR";
+  const bIsEur = getExpenseAmountCurrency(b) === "EUR";
+  if (!aIsEur && !bIsEur) return a.id - b.id;
+  if (!aIsEur) return 1;
+  if (!bIsEur) return -1;
+  return compareExpensesByAmount(a, b, asc);
+}
+
+function compareExpensesByIndex(a, b, asc = true) {
+  return asc ? a.id - b.id : b.id - a.id;
+}
+
+const SORT_COLUMN_LABELS = {
+  index: "#",
+  date: "日期",
+  event: "內容",
+  invoice: "Invoice Number",
+  category: "種類",
+  amountNtd: "台幣金額",
+  amountEur: "歐元金額",
+};
+
+function getExpenseCompareFn(column, asc) {
+  switch (column) {
+    case "index":
+      return (a, b) => compareExpensesByIndex(a, b, asc);
+    case "date":
+      return (a, b) => compareExpensesByDate(a, b, asc);
+    case "event":
+      return (a, b) => {
+        const cmp = compareStrings(a.content, b.content, asc);
+        return cmp !== 0 ? cmp : a.id - b.id;
+      };
+    case "invoice":
+      return (a, b) => {
+        const cmp = compareStrings(a.invoice_number, b.invoice_number, asc);
+        return cmp !== 0 ? cmp : a.id - b.id;
+      };
+    case "category":
+      return (a, b) => {
+        const cmp = compareStrings(a.category, b.category, asc);
+        return cmp !== 0 ? cmp : a.id - b.id;
+      };
+    case "amountNtd":
+      return (a, b) => compareExpensesByAmountNtd(a, b, asc);
+    case "amountEur":
+      return (a, b) => compareExpensesByAmountEur(a, b, asc);
+    default:
+      return (a, b) => a.id - b.id;
+  }
+}
+
 function applyExpenseOrder(compareFn) {
-  syncExpensesFromDom();
+  if (!isTableViewMode()) {
+    syncExpensesFromDom();
+  }
   expenses.sort(compareFn);
 
-  for (const expense of expenses) {
-    const card = getExpenseCard(expense);
-    if (card) expenseList.appendChild(card);
+  if (isTableViewMode()) {
+    renderExpenseListTable();
+  } else {
+    for (const expense of expenses) {
+      const card = getExpenseCard(expense);
+      if (card) expenseList.appendChild(card);
+    }
+    reindexCards();
   }
-
-  reindexCards();
 }
 
 function updateSortButtonUI(btn, active, asc, { inactiveTitle, ascTitle, descTitle }) {
@@ -481,46 +643,127 @@ function updateSortButtonUI(btn, active, asc, { inactiveTitle, ascTitle, descTit
 }
 
 function updateSortButtonsUI() {
-  updateSortButtonUI(sortByDateBtn, dateSortActive, dateSortAsc, {
+  updateSortButtonUI(sortByDateBtn, activeSortColumn === "date", sortAsc, {
     inactiveTitle: "依日期排序（點擊：舊→新）",
     ascTitle: "依日期由舊到新排序",
     descTitle: "依日期由新到舊排序",
   });
-  updateSortButtonUI(sortByAmountBtn, amountSortActive, amountSortAsc, {
+  updateSortButtonUI(sortByAmountBtn, activeSortColumn === "amountNtd", sortAsc, {
     inactiveTitle: "依金額排序（點擊：低→高）",
     ascTitle: "依金額由低到高排序",
     descTitle: "依金額由高到低排序",
   });
 }
 
-function sortExpensesByDate() {
+function sortExpensesByColumn(column) {
   if (expenses.length < 2) return;
 
-  if (!dateSortActive) {
-    dateSortActive = true;
-    dateSortAsc = true;
+  if (activeSortColumn !== column) {
+    activeSortColumn = column;
+    sortAsc = true;
   } else {
-    dateSortAsc = !dateSortAsc;
+    sortAsc = !sortAsc;
   }
 
-  applyExpenseOrder((a, b) => compareExpensesByDate(a, b, dateSortAsc));
+  applyExpenseOrder(getExpenseCompareFn(column, sortAsc));
   updateSortButtonsUI();
-  showToast(dateSortAsc ? "已按日期排序（由舊到新）" : "已按日期排序（由新到舊）");
+
+  const label = SORT_COLUMN_LABELS[column] || column;
+  showToast(`已按${label}排序（${sortAsc ? "升序" : "降序"}）`);
+}
+
+function sortExpensesByDate() {
+  sortExpensesByColumn("date");
 }
 
 function sortExpensesByAmount() {
-  if (expenses.length < 2) return;
+  sortExpensesByColumn("amountNtd");
+}
 
-  if (!amountSortActive) {
-    amountSortActive = true;
-    amountSortAsc = true;
-  } else {
-    amountSortAsc = !amountSortAsc;
+function getSortHeaderIndicator(column) {
+  if (activeSortColumn !== column) return "";
+  return `<span class="sort-indicator" aria-hidden="true">${sortAsc ? "▲" : "▼"}</span>`;
+}
+
+function renderExpenseListTable() {
+  if (!expenses.length) {
+    expenseList.innerHTML = "";
+    return;
   }
 
-  applyExpenseOrder((a, b) => compareExpensesByAmount(a, b, amountSortAsc));
-  updateSortButtonsUI();
-  showToast(amountSortAsc ? "已按金額排序（由低到高）" : "已按金額排序（由高到低）");
+  const title = buildExcelPreviewTitle(expenses[0]?.date || "", employeeName.value);
+  const { totalNtd, totalEur } = getExpenseTotalsByCurrency(expenses);
+
+  const sortableHeaders = [
+    { key: "index", label: "#" },
+    { key: "date", label: "date" },
+    { key: "event", label: "event" },
+    { key: "invoice", label: "invoice number" },
+    { key: "category", label: "category" },
+    { key: "amountNtd", label: "amount<br>(in local currency 1)" },
+    { key: "amountEur", label: "amount<br>(in EUR currency 2)" },
+  ];
+
+  const headerRow = sortableHeaders
+    .map(({ key, label }) => {
+      const activeClass = activeSortColumn === key ? " sort-active" : "";
+      return `<th scope="col" class="sortable-th${activeClass}" data-sort="${key}">${label}${getSortHeaderIndicator(key)}</th>`;
+    })
+    .join("");
+
+  const dataRows = expenses
+    .map((item, index) => {
+      const invoice = (item.invoice_number || "NA").trim() || "NA";
+      const amountDisplay = escapeHtml(getExcelAmountDisplay(item));
+      const isEur = getExpenseAmountCurrency(item) === "EUR";
+      return `
+        <tr>
+          <td class="col-index">${index + 1}</td>
+          <td class="col-date">${escapeHtml(formatExcelPreviewDate(item.date))}</td>
+          <td class="col-event">${escapeHtml(item.content || "")}</td>
+          <td class="col-invoice">${escapeHtml(invoice)}</td>
+          <td class="col-category">${escapeHtml(item.category || "Meal")}</td>
+          <td class="col-amount">${isEur ? "" : amountDisplay}</td>
+          <td class="col-eur">${isEur ? amountDisplay : ""}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  expenseList.innerHTML = `
+    <div class="excel-preview-sheet">
+      <table class="excel-preview-table">
+        <colgroup>
+          <col class="col-index">
+          <col class="col-date">
+          <col class="col-event">
+          <col class="col-invoice">
+          <col class="col-category">
+          <col class="col-amount">
+          <col class="col-eur">
+        </colgroup>
+        <tbody>
+          <tr>
+            <td class="excel-preview-title" colspan="7">${escapeHtml(title)}</td>
+          </tr>
+          <tr>${headerRow}</tr>
+          ${dataRows}
+          <tr>
+            <td colspan="5"></td>
+            <td class="col-amount sum-cell">${escapeHtml(totalNtd.toLocaleString("en-US"))}</td>
+            <td class="col-eur sum-cell">${totalEur ? escapeHtml(totalEur.toLocaleString("en-US")) : ""}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  expenseList.querySelectorAll(".sortable-th").forEach((th) => {
+    th.addEventListener("click", () => {
+      const column = th.dataset.sort;
+      if (column) sortExpensesByColumn(column);
+    });
+  });
 }
 
 function reindexCards() {
@@ -614,10 +857,18 @@ function applyMultiColumnDragGhostLayout() {
   }
 }
 
-function initExpenseListSortable() {
-  if (typeof Sortable === "undefined") return;
+function destroyExpenseListSortable() {
+  if (expenseListSortable) {
+    expenseListSortable.destroy();
+    expenseListSortable = null;
+  }
+}
 
-  Sortable.create(expenseList, {
+function initExpenseListSortable() {
+  if (typeof Sortable === "undefined" || isTableViewMode()) return;
+
+  destroyExpenseListSortable();
+  expenseListSortable = Sortable.create(expenseList, {
     handle: ".drag-handle",
     animation: 220,
     easing: "cubic-bezier(0.25, 1, 0.5, 1)",
@@ -643,8 +894,7 @@ function initExpenseListSortable() {
       stopDragAutoScroll?.();
       stopDragAutoScroll = null;
       syncExpensesFromDom();
-      dateSortActive = false;
-      amountSortActive = false;
+      activeSortColumn = null;
       updateSortButtonsUI();
       reindexCards();
     },
@@ -1346,6 +1596,41 @@ function smartParseFields(fullText) {
   };
 }
 
+function applySmartFieldToExpense(expense, field, value) {
+  if (value === null || value === undefined || value === "") return false;
+
+  if (field === "date") {
+    expense.date = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldDate.value = value;
+    }
+    return true;
+  }
+  if (field === "category") {
+    expense.category = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldCategory.value = value;
+    }
+    refreshContentPlaceholders(expense);
+    return true;
+  }
+  if (field === "invoice_number") {
+    expense.invoice_number = value;
+    if (previewExpense?.id === expense.id) {
+      previewFieldInvoice.value = value;
+    }
+    return true;
+  }
+  if (field === "amount") {
+    expense.amount = String(value);
+    if (previewExpense?.id === expense.id) {
+      previewFieldAmount.value = value;
+    }
+    return true;
+  }
+  return false;
+}
+
 function applySmartFieldToCard(expense, card, field, value) {
   if (value === null || value === undefined || value === "") return false;
 
@@ -1453,24 +1738,21 @@ function finishAutoRecognizeTask(expense) {
 }
 
 async function runSmartRecognize(expense, card, { auto = false } = {}) {
-  if (!card) {
-    if (auto) finishAutoRecognizeTask(expense);
-    return;
-  }
-
   const runId = beginRecognizeRun(expense);
   const hadCache = Boolean(expense.ocr_lines?.length);
 
-  updateCardRecognizeProgress(card, {
-    progress: hadCache ? 70 : 8,
-    message: hadCache ? "分析中…" : "辨識中…（首次使用需下載語言包）",
-    state: "active",
-  });
+  if (card) {
+    updateCardRecognizeProgress(card, {
+      progress: hadCache ? 70 : 8,
+      message: hadCache ? "分析中…" : "辨識中…（首次使用需下載語言包）",
+      state: "active",
+    });
+  }
 
   try {
     const ocrLines = await ensureExpenseOcr(expense, (progress) => {
       if (isRecognizeRunStale(expense, runId)) return;
-      if (!hadCache) {
+      if (!hadCache && card) {
         updateCardRecognizeProgress(card, {
           progress,
           message: `辨識中… ${progress}%`,
@@ -1481,11 +1763,13 @@ async function runSmartRecognize(expense, card, { auto = false } = {}) {
 
     if (isRecognizeRunStale(expense, runId)) return;
 
-    updateCardRecognizeProgress(card, {
-      progress: 92,
-      message: "填入欄位中…",
-      state: "active",
-    });
+    if (card) {
+      updateCardRecognizeProgress(card, {
+        progress: 92,
+        message: "填入欄位中…",
+        state: "active",
+      });
+    }
 
     if (previewExpense?.id === expense.id && imagePreviewImg.src === expense.image) {
       renderOcrOverlay(ocrLines);
@@ -1501,14 +1785,23 @@ async function runSmartRecognize(expense, card, { auto = false } = {}) {
 
     const filled = [];
     for (const field of Object.keys(SMART_FIELD_LABELS)) {
-      if (applySmartFieldToCard(expense, card, field, parsed[field])) {
+      const applied = card
+        ? applySmartFieldToCard(expense, card, field, parsed[field])
+        : applySmartFieldToExpense(expense, field, parsed[field]);
+      if (applied) {
         filled.push(SMART_FIELD_LABELS[field]);
       }
     }
 
     if (isRecognizeRunStale(expense, runId)) return;
 
-    hideCardRecognizeProgress(card);
+    if (card) {
+      hideCardRecognizeProgress(card);
+    }
+    if (isTableViewMode()) {
+      renderExpenseListTable();
+      updateUI();
+    }
 
     if (filled.length) {
       if (!auto) {
@@ -1519,7 +1812,9 @@ async function runSmartRecognize(expense, card, { auto = false } = {}) {
     }
   } catch (error) {
     if (isRecognizeRunStale(expense, runId)) return;
-    hideCardRecognizeProgress(card);
+    if (card) {
+      hideCardRecognizeProgress(card);
+    }
     if (!auto) {
       showToast(error.message || "智慧識別失敗", true);
     }
@@ -1532,7 +1827,6 @@ async function runSmartRecognize(expense, card, { auto = false } = {}) {
 
 function queueSmartRecognize(expense) {
   const card = getExpenseCard(expense);
-  if (!card) return;
   void runSmartRecognize(expense, card, { auto: true });
 }
 
@@ -1620,8 +1914,12 @@ function removeExpense(expense, card) {
   recordDeletedExpense(expense, index);
   recognizeRunIds.delete(expense.id);
   expenses.splice(index, 1);
-  card.remove();
-  reindexCards();
+  if (isTableViewMode()) {
+    renderExpenseListTable();
+  } else {
+    card.remove();
+    reindexCards();
+  }
   updateUI();
 }
 
@@ -1638,6 +1936,11 @@ function undoDeleteExpense() {
 }
 
 function createExpenseCard(expense, insertIndex = null) {
+  if (isTableViewMode()) {
+    renderExpenseListTable();
+    return;
+  }
+
   const node = template.content.cloneNode(true);
   const card = node.querySelector(".expense-card");
   card.dataset.id = expense.id;
@@ -1756,8 +2059,7 @@ async function addFiles(files, insertIndex = null) {
   if (queued.length) {
     beginAutoRecognizeBatch(queued.length);
     queued.forEach(queueSmartRecognize);
-    dateSortActive = false;
-    amountSortActive = false;
+    activeSortColumn = null;
     updateSortButtonsUI();
     updateUI();
     const positionHint =
@@ -2239,8 +2541,7 @@ function clearDraft() {
   expenseList.innerHTML = "";
   idCounter = 0;
   employeeName.value = "";
-  dateSortActive = false;
-  amountSortActive = false;
+  activeSortColumn = null;
   updateSortButtonsUI();
   closeImagePreview();
   closeExcelPreview();
@@ -2700,7 +3001,16 @@ clearDraftBtn.addEventListener("click", clearDraft);
 layoutToggleGroup?.addEventListener("click", (event) => {
   const btn = event.target.closest(".toggle-btn");
   if (!btn) return;
+  if (btn.dataset.view === "table") {
+    if (isTableViewMode()) return;
+    setViewMode("table");
+    return;
+  }
   const cols = Number(btn.dataset.cols);
+  if (isTableViewMode()) {
+    setViewMode("cards", { cols });
+    return;
+  }
   if (cols === currentLayoutCols) return;
   setLayoutCols(cols);
 });
@@ -2760,5 +3070,6 @@ initPreviewFormBindings();
 initExpenseListSortable();
 initExpenseSectionFileDrop();
 loadLayoutPreference();
+updateSectionDesc();
 updateBackToTopVisibility();
 updateUI();

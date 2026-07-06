@@ -412,6 +412,39 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.expense-list.view-mode-table {
+  display: block;
+}
+
+.excel-preview-table th.sortable-th {
+  cursor: pointer;
+  user-select: none;
+}
+
+.excel-preview-table th.sortable-th:hover {
+  background: #c9c9c9;
+}
+
+.excel-preview-table th.sort-active {
+  background: #b8c9e8;
+}
+
+.excel-preview-table th .sort-indicator {
+  font-size: 8px;
+}
+
+[data-theme="dark"] .excel-preview-table th.sortable-th:hover {
+  background: #3f4f66;
+}
+
+[data-theme="dark"] .excel-preview-table th.sort-active {
+  background: #3b4f73;
+}
+
+.sort-btn.hidden {
+  display: none;
+}
+
 .expense-list.layout-cols-2 .expense-card,
 .expense-list.layout-cols-3 .expense-card,
 .expense-list.layout-cols-4 .expense-card {

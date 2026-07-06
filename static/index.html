@@ -107,6 +107,12 @@
                     <rect x="13" y="1" width="3" height="12" rx="1" fill="currentColor"/>
                   </svg>
                 </button>
+                <button type="button" class="toggle-btn" data-view="table" title="Excel 表格檢視（唯讀）" aria-label="Excel 表格檢視（唯讀）" aria-pressed="false">
+                  <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
+                    <rect x="1" y="1" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
+                    <path d="M1 5.5h16M1 9h16M6.5 1v12M11.5 1v12" stroke="currentColor" stroke-width="1.25"/>
+                  </svg>
+                </button>
               </div>
               <button type="button" class="btn btn-secondary btn-sm sort-btn" id="sortByDate" disabled title="依日期排序（點擊：舊→新）">
                 <span class="sort-btn-label">按日期排序</span>
@@ -124,7 +130,7 @@
               </button>
             </div>
           </div>
-          <p class="section-desc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置</p>
+          <p class="section-desc" id="sectionDesc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置</p>
         </div>
         <div id="expenseList" class="expense-list layout-cols-1"></div>
         <div id="emptyState" class="empty-state">
@@ -347,6 +353,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="/static/js/app.js?v=3"></script>
+  <script src="/static/js/app.js?v=4"></script>
 </body>
 </html>
