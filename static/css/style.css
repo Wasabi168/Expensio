@@ -1841,13 +1841,27 @@ body.layout-cols-4 > .expense-card.sortable-fallback .form-grid {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
+  background: #525659;
 }
 
-.compare-preview-frame {
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: #525659;
+.compare-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+.compare-pdf-page canvas {
+  display: block;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.compare-pdf-page.is-active canvas {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
 }
 
 @media (max-width: 900px) {

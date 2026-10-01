@@ -15,7 +15,7 @@
       } catch (e) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/style.css?v=5">
+  <link rel="stylesheet" href="/static/css/style.css?v=6">
 </head>
 <body>
   <div class="app">
@@ -224,14 +224,14 @@
       <button type="button" class="compare-preview-close" id="comparePreviewClose" aria-label="關閉">×</button>
       <div class="compare-preview-header">
         <h2>Excel 與 PDF 對比預覽</h2>
-        <p class="compare-preview-hint">點選左側 Excel 列，右側 PDF 會跳至對應頁面，方便核對內容</p>
+        <p class="compare-preview-hint">點選左側 Excel 列，右側 PDF 會滾動到該筆憑證所在的頁面</p>
       </div>
       <div class="compare-preview-body">
         <div class="compare-preview-loading hidden" id="comparePreviewLoading">正在產生 PDF 預覽…</div>
         <div class="compare-preview-panels hidden" id="comparePreviewPanels">
           <div class="compare-preview-excel" id="comparePreviewExcel"></div>
-          <div class="compare-preview-pdf">
-            <iframe id="comparePreviewFrame" class="compare-preview-frame" title="PDF 憑證預覽"></iframe>
+          <div class="compare-preview-pdf" id="comparePreviewPdf">
+            <div class="compare-pdf-pages" id="comparePdfPages"></div>
           </div>
         </div>
       </div>
@@ -365,6 +365,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="/static/js/app.js?v=5"></script>
+  <script src="/static/vendor/pdfjs/pdf.min.js?v=1"></script>
+  <script src="/static/js/app.js?v=6"></script>
 </body>
 </html>

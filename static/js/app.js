@@ -1,7 +1,10 @@
 const expenses = [];
 let idCounter = 0;
 let pdfPreviewBlobUrl = null;
-let comparePdfBlobUrl = null;
+let comparePdfDoc = null;
+let comparePdfRenderId = 0;
+let comparePdfRenderTask = null;
+let comparePreviewRequestId = 0;
 
 const uploadSection = document.getElementById("uploadSection");
 const dropzone = document.getElementById("dropzone");
@@ -31,7 +34,8 @@ const pdfPreviewClose = document.getElementById("pdfPreviewClose");
 const pdfPreviewBackdrop = document.getElementById("pdfPreviewBackdrop");
 const comparePreview = document.getElementById("comparePreview");
 const comparePreviewExcel = document.getElementById("comparePreviewExcel");
-const comparePreviewFrame = document.getElementById("comparePreviewFrame");
+const comparePreviewPdf = document.getElementById("comparePreviewPdf");
+const comparePdfPages = document.getElementById("comparePdfPages");
 const comparePreviewLoading = document.getElementById("comparePreviewLoading");
 const comparePreviewPanels = document.getElementById("comparePreviewPanels");
 const comparePreviewClose = document.getElementById("comparePreviewClose");
@@ -2916,13 +2920,102 @@ function closePdfPreview() {
   document.body.style.overflow = "";
 }
 
-function goToComparePage(pageNum) {
-  if (!comparePdfBlobUrl) return;
+function resetComparePdfViewer() {
+  comparePdfRenderId += 1;
+  if (comparePdfRenderTask) {
+    comparePdfRenderTask.cancel();
+    comparePdfRenderTask = null;
+  }
+  if (comparePdfDoc) {
+    comparePdfDoc.destroy();
+    comparePdfDoc = null;
+  }
+  comparePdfPages.innerHTML = "";
+}
 
+function scrollComparePdfToPage(pageNum, behavior = "smooth") {
+  const target = comparePdfPages.querySelector(`.compare-pdf-page[data-page="${pageNum}"]`);
+  if (!target) return;
+  const containerRect = comparePreviewPdf.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  const top = comparePreviewPdf.scrollTop + (targetRect.top - containerRect.top) - 12;
+  comparePreviewPdf.scrollTo({ top: Math.max(0, top), behavior });
+}
+
+function goToComparePage(pageNum) {
   comparePreviewExcel.querySelectorAll(".compare-row").forEach((row) => {
     row.classList.toggle("row-highlight", Number(row.dataset.page) === pageNum);
   });
-  comparePreviewFrame.src = `${comparePdfBlobUrl}#page=${pageNum}`;
+  comparePdfPages.querySelectorAll(".compare-pdf-page").forEach((page) => {
+    page.classList.toggle("is-active", Number(page.dataset.page) === pageNum);
+  });
+  scrollComparePdfToPage(pageNum);
+}
+
+async function renderComparePdf(blob) {
+  const renderId = ++comparePdfRenderId;
+  if (typeof pdfjsLib === "undefined") {
+    throw new Error("PDF 預覽元件載入失敗");
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js";
+
+  if (comparePdfRenderTask) {
+    comparePdfRenderTask.cancel();
+    comparePdfRenderTask = null;
+  }
+  if (comparePdfDoc) {
+    comparePdfDoc.destroy();
+    comparePdfDoc = null;
+  }
+  comparePdfPages.innerHTML = "";
+
+  const data = await blob.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
+  if (renderId !== comparePdfRenderId) {
+    pdf.destroy();
+    return;
+  }
+  comparePdfDoc = pdf;
+
+  const containerWidth = comparePreviewPdf.clientWidth || 480;
+  const targetWidth = Math.max(240, containerWidth - 32);
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
+    if (renderId !== comparePdfRenderId) return;
+
+    const page = await pdf.getPage(pageNum);
+    if (renderId !== comparePdfRenderId) return;
+
+    const unscaled = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: targetWidth / unscaled.width });
+    const wrap = document.createElement("div");
+    wrap.className = "compare-pdf-page";
+    wrap.dataset.page = String(pageNum);
+    if (pageNum === 1) wrap.classList.add("is-active");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width * pixelRatio);
+    canvas.height = Math.floor(viewport.height * pixelRatio);
+    canvas.style.width = `${Math.floor(viewport.width)}px`;
+    canvas.style.height = `${Math.floor(viewport.height)}px`;
+    const context = canvas.getContext("2d");
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    wrap.appendChild(canvas);
+    comparePdfPages.appendChild(wrap);
+
+    try {
+      comparePdfRenderTask = page.render({ canvasContext: context, viewport });
+      await comparePdfRenderTask.promise;
+    } catch (error) {
+      if (renderId !== comparePdfRenderId || error?.name === "RenderingCancelledException") return;
+      throw error;
+    } finally {
+      if (comparePdfRenderTask && renderId === comparePdfRenderId) {
+        comparePdfRenderTask = null;
+      }
+    }
+  }
 }
 
 function bindCompareRowClicks() {
@@ -2945,28 +3038,31 @@ function setComparePreviewLoading(isLoading) {
 async function openComparePreview() {
   if (!validateForPdfPreview()) return;
 
+  const requestId = ++comparePreviewRequestId;
   comparePreview.classList.remove("hidden");
   comparePreview.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
   setComparePreviewLoading(true);
   comparePreviewExcel.innerHTML = "";
-  comparePreviewFrame.src = "";
-  revokeBlobUrl(comparePdfBlobUrl);
-  comparePdfBlobUrl = null;
+  resetComparePdfViewer();
 
   previewCompareBtn.disabled = true;
 
   try {
     const blob = await fetchPdfBlob();
-    comparePdfBlobUrl = URL.createObjectURL(blob);
+    if (requestId !== comparePreviewRequestId) return;
+
     comparePreviewExcel.innerHTML = renderExcelPreviewTable({
       interactive: true,
       highlightIndex: 0,
     });
     bindCompareRowClicks();
-    comparePreviewFrame.src = comparePdfBlobUrl;
+    comparePreviewPanels.classList.remove("hidden");
+    await renderComparePdf(blob);
+    if (requestId !== comparePreviewRequestId) return;
     setComparePreviewLoading(false);
   } catch (error) {
+    if (requestId !== comparePreviewRequestId) return;
     closeComparePreview();
     const message =
       error.message === "Failed to fetch" || error.name === "TypeError"
@@ -2974,18 +3070,19 @@ async function openComparePreview() {
         : error.message || "對比預覽失敗";
     showToast(message, true);
   } finally {
-    updateUI();
+    if (requestId === comparePreviewRequestId || comparePreview.classList.contains("hidden")) {
+      updateUI();
+    }
   }
 }
 
 function closeComparePreview() {
+  comparePreviewRequestId += 1;
   comparePreview.classList.add("hidden");
   comparePreview.setAttribute("aria-hidden", "true");
   comparePreviewExcel.innerHTML = "";
-  comparePreviewFrame.src = "";
   setComparePreviewLoading(false);
-  revokeBlobUrl(comparePdfBlobUrl);
-  comparePdfBlobUrl = null;
+  resetComparePdfViewer();
   document.body.style.overflow = "";
 }
 
