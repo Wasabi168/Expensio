@@ -15,7 +15,7 @@
       } catch (e) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/style.css?v=6">
+  <link rel="stylesheet" href="/static/css/style.css?v=11">
 </head>
 <body>
   <div class="app">
@@ -65,7 +65,7 @@
           <input type="file" id="fileInput" accept="image/*" multiple hidden>
           <div class="dropzone-content">
             <div class="dropzone-icon">🖼️</div>
-            <p class="dropzone-title">拖曳圖片或草稿檔到這裡，或點擊選擇圖片</p>
+            <p class="dropzone-title">拖曳圖片或草稿檔到頁面任意處，或點擊選擇圖片</p>
             <p class="dropzone-hint">支援 PNG、JPG、WEBP 等截圖或發票照片；亦可拖曳 <code>.expensio.json</code> 草稿檔載入進度</p>
             <p class="dropzone-hint">滑鼠移入此區域後，可按 <kbd>Ctrl</kbd>+<kbd>V</kbd> 或 <kbd>Shift</kbd>+<kbd>Insert</kbd> 貼上剪貼簿圖片</p>
             <div class="dropzone-actions">
@@ -116,7 +116,7 @@
                     <rect x="13" y="1" width="3" height="12" rx="1" fill="currentColor"/>
                   </svg>
                 </button>
-                <button type="button" class="toggle-btn" data-view="table" title="表格檢視（唯讀）" aria-label="表格檢視（唯讀）" aria-pressed="false">
+                <button type="button" class="toggle-btn" data-view="table" title="表格檢視（雙擊 event 可編輯）" aria-label="表格檢視（雙擊 event 可編輯）" aria-pressed="false">
                   <svg class="layout-icon" viewBox="0 0 18 14" aria-hidden="true">
                     <rect x="1" y="1" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
                     <path d="M1 5.5h16M1 9h16M6.5 1v12M11.5 1v12" stroke="currentColor" stroke-width="1.25"/>
@@ -139,14 +139,14 @@
               </button>
             </div>
           </div>
-          <p class="section-desc" id="sectionDesc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置</p>
+          <p class="section-desc" id="sectionDesc">每筆的 #index 會與 Excel 及 PDF 憑證編號一致；可將圖片或草稿檔拖曳到頁面任意處，放於兩筆明細之間即可插入該位置</p>
         </div>
         <div id="expenseList" class="expense-list layout-cols-1"></div>
         <div id="searchEmptyState" class="search-empty-state hidden">
           <p>找不到符合「<span id="searchEmptyQuery"></span>」的明細</p>
         </div>
         <div id="emptyState" class="empty-state">
-          <p>尚未新增任何憑證，請拖曳圖片到上方區域或此處</p>
+          <p>尚未新增任何憑證，請將圖片或草稿檔拖曳到頁面任意處</p>
         </div>
       </section>
     </main>
@@ -176,6 +176,11 @@
     </footer>
 
     <div id="toast" class="toast hidden"></div>
+
+    <div id="imageSaveMenu" class="image-save-menu hidden" role="menu" aria-label="儲存憑證圖檔" hidden>
+      <button type="button" class="image-save-menu-item" role="menuitem" data-format="png">儲存為 PNG</button>
+      <button type="button" class="image-save-menu-item" role="menuitem" data-format="jpg">儲存為 JPG</button>
+    </div>
 
     <div class="floating-actions" id="floatingActions">
       <button type="button" class="floating-action-btn" id="pasteImageFloatBtn" aria-label="貼上剪貼簿圖片" title="貼上剪貼簿圖片">
@@ -245,9 +250,9 @@
       <p class="image-preview-caption" id="imagePreviewCaption"></p>
       <div class="image-preview-body">
         <div class="image-preview-main">
-          <div class="image-preview-stage-wrap">
+          <div class="image-preview-stage-wrap" id="imagePreviewStageWrap" title="Ctrl + 滾輪縮放；放大後按住滑鼠中鍵拖曳移動">
             <div class="image-preview-stage" id="imagePreviewStage">
-              <img id="imagePreviewImg" alt="憑證放大預覽">
+              <img id="imagePreviewImg" alt="憑證放大預覽" title="右鍵可儲存圖檔">
               <div class="ocr-overlay hidden" id="ocrOverlay"></div>
             </div>
           </div>
@@ -282,7 +287,7 @@
             </label>
             <label>
               <span class="field-amount-label">金額 (NT$)</span>
-              <input type="number" class="field-amount" id="previewFieldAmount" min="0" step="1" placeholder="0">
+              <input type="text" class="field-amount" id="previewFieldAmount" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0 或 =34.1*9">
             </label>
             <label class="full-width">
               <span>內容 (event)</span>
@@ -308,7 +313,7 @@
         <span class="card-index-label">#<span class="index-num"></span></span>
         <button type="button" class="drag-handle" aria-label="按住拖曳排序" title="按住拖曳排序">⋮⋮</button>
       </div>
-      <div class="card-image" title="點擊放大預覽">
+      <div class="card-image" title="點擊放大預覽；右鍵可儲存圖檔">
         <img class="preview-img" alt="憑證預覽">
       </div>
       <div class="card-form">
@@ -335,7 +340,7 @@
           </label>
           <label>
             <span class="field-amount-label">金額 (NT$)</span>
-            <input type="number" class="field-amount" min="0" step="1" placeholder="0">
+            <input type="text" class="field-amount" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0 或 =34.1*9">
           </label>
           <label class="full-width">
             <span>內容 (event)</span>
@@ -363,9 +368,13 @@
     </article>
   </template>
 
+  <script src="/static/vendor/exceljs/exceljs.min.js?v=1"></script>
+  <script src="/static/vendor/pdf-lib/pdf-lib.min.js?v=1"></script>
+  <script src="/static/vendor/jszip/jszip.min.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="/static/vendor/pdfjs/pdf.min.js?v=1"></script>
-  <script src="/static/js/app.js?v=6"></script>
+  <script src="/static/js/export.js?v=4"></script>
+  <script src="/static/js/app.js?v=13"></script>
 </body>
 </html>

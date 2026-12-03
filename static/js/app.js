@@ -23,6 +23,7 @@ const previewCompareBtn = document.getElementById("previewCompare");
 const exportExcel = document.getElementById("exportExcel");
 const exportPdf = document.getElementById("exportPdf");
 const exportWord = document.getElementById("exportWord");
+const imageSaveMenu = document.getElementById("imageSaveMenu");
 const excelPreview = document.getElementById("excelPreview");
 const excelPreviewBody = document.getElementById("excelPreviewBody");
 const excelPreviewClose = document.getElementById("excelPreviewClose");
@@ -54,6 +55,7 @@ const searchEmptyState = document.getElementById("searchEmptyState");
 const searchEmptyQuery = document.getElementById("searchEmptyQuery");
 const draftInput = document.getElementById("draftInput");
 const imagePreview = document.getElementById("imagePreview");
+const imagePreviewStageWrap = document.getElementById("imagePreviewStageWrap");
 const imagePreviewStage = document.getElementById("imagePreviewStage");
 const imagePreviewImg = document.getElementById("imagePreviewImg");
 const imagePreviewCaption = document.getElementById("imagePreviewCaption");
@@ -74,8 +76,6 @@ const floatingActions = document.getElementById("floatingActions");
 const backToTopBtn = document.getElementById("backToTop");
 const template = document.getElementById("expenseCardTemplate");
 
-const API_BASE = window.location.origin;
-const BACKEND_HINT = "請先執行 python run.py，並用 http://127.0.0.1:8000 開啟此頁面";
 const DRAFT_VERSION = 1;
 
 const CATEGORY_KEYWORDS = [
@@ -128,6 +128,7 @@ const CONTENT_SUGGESTIONS = {
 
 const GOOGLE_MAPS_KM_RATE = 9;
 const AMOUNT_FORMULA_PATTERN = /^=\d+(?:\.\d+)?\*\d+(?:\.\d+)?$/;
+const AMOUNT_NUMBER_PATTERN = /^\d+(?:\.\d+)?$/;
 const AMOUNT_CURRENCY_LABELS = {
   NTD: "金額 (NT$)",
   EUR: "金額 (EUR€)",
@@ -135,6 +136,14 @@ const AMOUNT_CURRENCY_LABELS = {
 
 let ocrRunId = 0;
 let previewExpense = null;
+let previewZoom = 1;
+let previewBaseWidth = 0;
+let previewPanning = false;
+let previewPanLastX = 0;
+let previewPanLastY = 0;
+const PREVIEW_ZOOM_MIN = 0.5;
+const PREVIEW_ZOOM_MAX = 5;
+const PREVIEW_ZOOM_FACTOR = 1.1;
 let dropzoneHovered = false;
 const deletedExpenses = [];
 const MAX_UNDO_DELETE = 30;
@@ -171,6 +180,21 @@ function todayISO() {
 }
 
 const TOAST_FADE_MS = 350;
+const CLIPBOARD_OFFER_MIN_AWAY_MS = 400;
+const CLIPBOARD_OFFER_MAX_AWAY_MS = 120000;
+const CLIPBOARD_OFFER_DURATION_MS = 8000;
+
+let clipboardPasteOfferActive = false;
+let clipboardPasteOfferTimer = null;
+let pageLostFocusAt = 0;
+let clipboardOfferCheckId = 0;
+
+function clearClipboardPasteOfferTimer() {
+  if (clipboardPasteOfferTimer) {
+    clearTimeout(clipboardPasteOfferTimer);
+    clipboardPasteOfferTimer = null;
+  }
+}
 
 function hideToast() {
   if (toast.classList.contains("hidden")) return;
@@ -179,18 +203,21 @@ function hideToast() {
   clearTimeout(showToast.hideTimer);
   showToast.hideTimer = setTimeout(() => {
     toast.classList.add("hidden");
-    toast.classList.remove("is-hiding");
+    toast.classList.remove("is-hiding", "offer");
   }, TOAST_FADE_MS);
 }
 
 function showToast(message, isError = false, isWarning = false) {
   clearTimeout(showToast.timer);
   clearTimeout(showToast.hideTimer);
+  clearClipboardPasteOfferTimer();
+  clipboardPasteOfferActive = false;
+  clearClipboardPasteOfferAttrs();
 
   toast.textContent = message;
   toast.classList.toggle("error", isError);
   toast.classList.toggle("warning", isWarning && !isError);
-  toast.classList.remove("hidden", "is-hiding");
+  toast.classList.remove("hidden", "is-hiding", "offer");
 
   const duration = isError ? 6000 : isWarning ? 5000 : 3500;
   showToast.timer = setTimeout(hideToast, duration);
@@ -231,34 +258,19 @@ function compressImage(file, maxWidth = 2400, quality = 0.93) {
   );
 }
 
-function formatApiError(detail, status) {
-  if (Array.isArray(detail)) {
-    return detail.map((item) => item.msg || JSON.stringify(item)).join("；");
-  }
-  if (typeof detail === "string" && detail.trim()) {
-    return detail;
-  }
-  if (status === 404) {
-    return `找不到 API（HTTP 404）。${BACKEND_HINT}`;
-  }
-  return `匯出失敗（HTTP ${status || "未知"}）`;
-}
-
-async function checkBackend() {
-  try {
-    const response = await fetch(`${API_BASE}/api/health`, { method: "GET" });
-    if (!response.ok) {
-      showToast(BACKEND_HINT, true);
-    }
-  } catch {
-    showToast(BACKEND_HINT, true);
+function checkExportLibraries() {
+  if (typeof ExcelJS === "undefined" || typeof PDFLib === "undefined" || typeof JSZip === "undefined") {
+    showToast("匯出元件載入失敗。請用網址開啟此頁面，不要直接雙擊 HTML 檔。", true);
   }
 }
 
 function resolveExpenseAmount(amount) {
   if (typeof amount === "string" && amount.startsWith("=")) {
-    const match = amount.match(/^=(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)$/);
-    if (match) return Number(match[1]) * Number(match[2]);
+    const match = amount.match(AMOUNT_FORMULA_PATTERN);
+    if (match) {
+      const parts = amount.slice(1).split("*");
+      return Number(parts[0]) * Number(parts[1]);
+    }
     return 0;
   }
   return Number(amount) || 0;
@@ -266,10 +278,100 @@ function resolveExpenseAmount(amount) {
 
 function isValidExpenseAmount(amount) {
   if (amount === "" || amount === null || amount === undefined) return false;
-  if (typeof amount === "string" && amount.startsWith("=")) {
-    return AMOUNT_FORMULA_PATTERN.test(amount);
+  const raw = String(amount).trim();
+  if (raw.startsWith("=")) {
+    return AMOUNT_FORMULA_PATTERN.test(raw);
   }
-  return !Number.isNaN(Number(amount));
+  return AMOUNT_NUMBER_PATTERN.test(raw) && !Number.isNaN(Number(raw));
+}
+
+function getAmountInputDisplay(expense) {
+  if (!expense) return "";
+  if (expense.amount_formula) return expense.amount_formula;
+  return expense.amount ?? "";
+}
+
+/** 輸入時過濾：= 只能在開頭且一次、* 只能一次，其餘僅數字與小數點 */
+function sanitizeAmountInput(value) {
+  const raw = String(value ?? "");
+  let result = "";
+  let hasEquals = false;
+  let hasStar = false;
+  let hasDotInSegment = false;
+
+  for (const ch of raw) {
+    if (ch === "=") {
+      if (!hasEquals && result.length === 0) {
+        result += "=";
+        hasEquals = true;
+      }
+      continue;
+    }
+    if (ch === "*") {
+      if (hasEquals && !hasStar && AMOUNT_NUMBER_PATTERN.test(result.slice(1))) {
+        result += "*";
+        hasStar = true;
+        hasDotInSegment = false;
+      }
+      continue;
+    }
+    if (ch === ".") {
+      if (hasDotInSegment) continue;
+      const segment = hasStar ? result.split("*")[1] || "" : hasEquals ? result.slice(1) : result;
+      if (!segment || !/\d$/.test(segment)) continue;
+      result += ".";
+      hasDotInSegment = true;
+      continue;
+    }
+    if (/\d/.test(ch)) {
+      result += ch;
+    }
+  }
+  return result;
+}
+
+function getAmountValidationMessage(amount) {
+  const raw = String(amount ?? "").trim();
+  if (!raw) return "金額不可空白";
+  if (raw.startsWith("=")) {
+    if (!AMOUNT_FORMULA_PATTERN.test(raw)) {
+      return "公式格式須為 =數字*數字（例如 =34.1*9）";
+    }
+    return "";
+  }
+  if (!isValidExpenseAmount(raw)) return "金額格式不正確";
+  return "";
+}
+
+function bindAmountFieldInput(amountInput, getExpense, options = {}) {
+  if (!amountInput || amountInput.dataset.amountBound === "1") return;
+  amountInput.dataset.amountBound = "1";
+  const { afterChange } = options;
+
+  amountInput.addEventListener("input", (e) => {
+    const expense = getExpense?.();
+    if (!expense) return;
+    const sanitized = sanitizeAmountInput(e.target.value);
+    if (sanitized !== e.target.value) {
+      e.target.value = sanitized;
+    }
+    expense.amount = sanitized;
+    delete expense.amount_formula;
+    afterChange?.(expense);
+  });
+
+  amountInput.addEventListener("blur", (e) => {
+    const expense = getExpense?.();
+    if (!expense) return;
+    const value = String(e.target.value ?? "").trim();
+    if (value !== e.target.value) {
+      e.target.value = value;
+      expense.amount = value;
+    }
+    if (!value.startsWith("=")) return;
+    const error = getAmountValidationMessage(value);
+    if (error) showToast(error, true);
+  });
 }
 
 function getExpenseAmountCurrency(expense) {
@@ -280,7 +382,7 @@ function getExpenseTotalsByCurrency(items) {
   let totalNtd = 0;
   let totalEur = 0;
   for (const item of items) {
-    const amount = resolveExpenseAmount(item.amount);
+    const amount = resolveExpenseAmount(item.amount_formula || item.amount);
     if (getExpenseAmountCurrency(item) === "EUR") {
       totalEur += amount;
     } else {
@@ -498,8 +600,8 @@ function updateViewToggleUI() {
 function updateSectionDesc() {
   if (!sectionDesc) return;
   sectionDesc.textContent = isTableViewMode()
-    ? "唯讀檢視，版面與匯出報表相同；點擊欄位標題可排序。若要編輯請切回卡片檢視"
-    : "每筆的 #index 會與 Excel 及 PDF 憑證編號一致；亦可直接拖曳圖片到此區，放於兩筆明細之間即可插入該位置";
+    ? "版面與匯出報表相同；雙擊 event 欄可編輯，點擊欄位標題可排序。其他欄位請切回卡片檢視"
+    : "每筆的 #index 會與 Excel 及 PDF 憑證編號一致；可將圖片或草稿檔拖曳到頁面任意處，放於兩筆明細之間即可插入該位置";
 }
 
 function saveViewPreference() {
@@ -553,7 +655,7 @@ function setViewMode(mode, { silent = false, cols = currentLayoutCols } = {}) {
   updateUI();
 
   if (!silent) {
-    showToast(isTableViewMode() ? "已切換為表格檢視（唯讀）" : `已切換為 ${currentLayoutCols} 欄顯示`);
+    showToast(isTableViewMode() ? "已切換為表格檢視" : `已切換為 ${currentLayoutCols} 欄顯示`);
   }
 }
 
@@ -834,10 +936,10 @@ function renderExpenseListTable() {
       const amountDisplay = escapeHtml(getExcelAmountDisplay(item));
       const isEur = getExpenseAmountCurrency(item) === "EUR";
       return `
-        <tr>
+        <tr data-expense-id="${item.id}">
           <td class="col-index">${originalIndex + 1}</td>
           <td class="col-date">${escapeHtml(formatExcelPreviewDate(item.date))}</td>
-          <td class="col-event">${escapeHtml(item.content || "")}</td>
+          <td class="col-event" title="雙擊以編輯">${escapeHtml(item.content || "")}</td>
           <td class="col-invoice">${escapeHtml(invoice)}</td>
           <td class="col-category">${escapeHtml(item.category || "Meal")}</td>
           <td class="col-amount">${isEur ? "" : amountDisplay}</td>
@@ -882,7 +984,98 @@ function renderExpenseListTable() {
     });
   });
 
+  bindTableEventEditors();
   updateSearchEmptyState();
+}
+
+function autoResizeTableEventInput(textarea) {
+  if (!textarea) return;
+  textarea.style.height = "auto";
+  textarea.style.height = `${Math.max(textarea.scrollHeight, 18)}px`;
+}
+
+function exitTableEventEdit(cell, expense, { value, refreshSearch = true } = {}) {
+  if (!cell) return;
+  if (expense && value !== undefined) {
+    expense.content = value ?? "";
+  }
+  cell.classList.remove("is-editing");
+  cell.textContent = expense?.content || "";
+  cell.title = "雙擊以編輯";
+  if (refreshSearch && isSearchActive()) {
+    applyExpenseSearchFilter();
+  }
+}
+
+function startTableEventEdit(cell) {
+  if (!cell || cell.classList.contains("is-editing")) return;
+
+  const row = cell.closest("tr[data-expense-id]");
+  const expenseId = Number(row?.dataset.expenseId);
+  const expense = expenses.find((item) => item.id === expenseId);
+  if (!expense) return;
+
+  const originalValue = expense.content || "";
+  cell.classList.add("is-editing");
+  cell.title = "";
+  cell.innerHTML = "";
+
+  const textarea = document.createElement("textarea");
+  textarea.className = "table-event-input";
+  textarea.rows = 1;
+  textarea.setAttribute("aria-label", "event");
+  textarea.placeholder = getContentSuggestion(expense.category || "Meal");
+  textarea.value = originalValue;
+  cell.appendChild(textarea);
+
+  autoResizeTableEventInput(textarea);
+  textarea.focus();
+  textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+
+  let finished = false;
+  const finish = (nextValue) => {
+    if (finished) return;
+    finished = true;
+    exitTableEventEdit(cell, expense, { value: nextValue });
+  };
+
+  textarea.addEventListener("input", () => {
+    autoResizeTableEventInput(textarea);
+  });
+
+  textarea.addEventListener("blur", () => {
+    finish(textarea.value);
+  });
+
+  textarea.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      finish(originalValue);
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      finish(textarea.value);
+      return;
+    }
+    if (e.key === "Tab" && !e.shiftKey) {
+      // 僅填入輸入框，等確認後才寫回 expense
+      if (isContentEmpty(textarea.value)) {
+        textarea.value = getContentSuggestion(expense.category || "Meal");
+      }
+      requestAnimationFrame(() => autoResizeTableEventInput(textarea));
+    }
+  });
+}
+
+function bindTableEventEditors() {
+  expenseList.querySelectorAll("tr[data-expense-id] td.col-event").forEach((cell) => {
+    cell.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startTableEventEdit(cell);
+    });
+  });
 }
 
 function reindexCards() {
@@ -1103,7 +1296,7 @@ function syncExpenseFormToContainer(expense, container) {
   if (dateInput) dateInput.value = expense.date || "";
   if (categorySelect) categorySelect.value = expense.category || "Meal";
   if (invoiceInput) invoiceInput.value = expense.invoice_number ?? "";
-  if (amountInput) amountInput.value = expense.amount || "";
+  if (amountInput) amountInput.value = getAmountInputDisplay(expense);
   updateAmountCurrencyLabelInContainer(container, getExpenseAmountCurrency(expense));
   if (contentInput) {
     contentInput.value = expense.content || "";
@@ -1135,12 +1328,11 @@ function initPreviewFormBindings() {
     syncExpenseToCard(previewExpense);
   });
 
-  previewFieldAmount.addEventListener("input", (e) => {
-    if (!previewExpense) return;
-    previewExpense.amount = e.target.value;
-    delete previewExpense.amount_formula;
-    syncExpenseToCard(previewExpense);
-    updateUI();
+  bindAmountFieldInput(previewFieldAmount, () => previewExpense, {
+    afterChange: (expense) => {
+      syncExpenseToCard(expense);
+      updateUI();
+    },
   });
 
   previewFieldContent.addEventListener("input", (e) => {
@@ -1161,6 +1353,7 @@ function initPreviewFormBindings() {
 
 function openImagePreview(expense, caption = "") {
   previewExpense = expense;
+  resetPreviewZoom();
   resetOcrOverlay();
   imagePreviewCaption.textContent = caption;
   syncExpenseFormToContainer(expense, imagePreviewSidebar);
@@ -1188,11 +1381,115 @@ function openImagePreview(expense, caption = "") {
 function closeImagePreview() {
   ocrRunId += 1;
   previewExpense = null;
+  resetPreviewZoom();
   resetOcrOverlay();
   imagePreview.classList.add("hidden");
   imagePreview.setAttribute("aria-hidden", "true");
   imagePreviewImg.removeAttribute("src");
   document.body.style.overflow = "";
+}
+
+function resetPreviewZoom() {
+  stopPreviewPan();
+  previewZoom = 1;
+  previewBaseWidth = 0;
+  imagePreviewImg.style.width = "";
+  imagePreviewImg.style.height = "";
+  imagePreviewStageWrap.classList.remove("is-zoomed");
+}
+
+function refreshPreviewOcrAfterZoom() {
+  if (!previewExpense?.ocr_lines?.length || ocrOverlay.classList.contains("hidden")) return;
+  renderOcrOverlay(previewExpense.ocr_lines);
+}
+
+function setPreviewZoom(nextZoom, anchor) {
+  if (!imagePreviewImg.naturalWidth) return;
+
+  const wrap = imagePreviewStageWrap;
+  const oldZoom = previewZoom;
+  if (oldZoom === 1 || previewBaseWidth <= 0) {
+    previewBaseWidth = imagePreviewImg.clientWidth;
+  }
+  if (previewBaseWidth <= 0) return;
+
+  previewZoom = Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, nextZoom));
+  if (Math.abs(previewZoom - 1) < 0.05) previewZoom = 1;
+  if (Math.abs(previewZoom - oldZoom) < 0.001) return;
+
+  let contentX = 0;
+  let contentY = 0;
+  if (anchor) {
+    contentX = (wrap.scrollLeft + anchor.x) / oldZoom;
+    contentY = (wrap.scrollTop + anchor.y) / oldZoom;
+  }
+
+  if (previewZoom === 1) {
+    resetPreviewZoom();
+  } else {
+    imagePreviewImg.style.width = `${previewBaseWidth * previewZoom}px`;
+    imagePreviewImg.style.height = "auto";
+    wrap.classList.add("is-zoomed");
+  }
+
+  refreshPreviewOcrAfterZoom();
+
+  if (!anchor) return;
+  wrap.scrollLeft = contentX * previewZoom - anchor.x;
+  wrap.scrollTop = contentY * previewZoom - anchor.y;
+}
+
+function handlePreviewZoomWheel(event) {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  if (imagePreview.classList.contains("hidden")) return;
+
+  event.preventDefault();
+  const factor = event.deltaY < 0 ? PREVIEW_ZOOM_FACTOR : 1 / PREVIEW_ZOOM_FACTOR;
+  const rect = imagePreviewStageWrap.getBoundingClientRect();
+  setPreviewZoom(previewZoom * factor, {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top,
+  });
+}
+
+function stopPreviewPan() {
+  if (!previewPanning) return;
+  previewPanning = false;
+  imagePreviewStageWrap.classList.remove("is-panning");
+}
+
+function handlePreviewPanStart(event) {
+  if (event.button !== 1) return;
+  if (imagePreview.classList.contains("hidden")) return;
+  if (previewZoom === 1) return;
+
+  event.preventDefault();
+  previewPanning = true;
+  previewPanLastX = event.clientX;
+  previewPanLastY = event.clientY;
+  imagePreviewStageWrap.classList.add("is-panning");
+}
+
+function handlePreviewPanMove(event) {
+  if (!previewPanning) return;
+  event.preventDefault();
+  const dx = event.clientX - previewPanLastX;
+  const dy = event.clientY - previewPanLastY;
+  previewPanLastX = event.clientX;
+  previewPanLastY = event.clientY;
+  imagePreviewStageWrap.scrollLeft -= dx;
+  imagePreviewStageWrap.scrollTop -= dy;
+}
+
+function handlePreviewPanEnd(event) {
+  if (!previewPanning) return;
+  if (event && event.button !== 1 && event.type === "mouseup") return;
+  stopPreviewPan();
+}
+
+function handlePreviewMiddleClick(event) {
+  if (event.button !== 1) return;
+  event.preventDefault();
 }
 
 function resetOcrOverlay() {
@@ -1743,7 +2040,7 @@ function applySmartFieldToExpense(expense, field, value) {
   if (field === "amount") {
     expense.amount = String(value);
     if (previewExpense?.id === expense.id) {
-      previewFieldAmount.value = value;
+      previewFieldAmount.value = getAmountInputDisplay(expense);
     }
     return true;
   }
@@ -1784,9 +2081,10 @@ function applySmartFieldToCard(expense, card, field, value) {
   }
   if (field === "amount") {
     expense.amount = String(value);
-    card.querySelector(".field-amount").value = value;
+    const display = getAmountInputDisplay(expense);
+    card.querySelector(".field-amount").value = display;
     if (previewExpense?.id === expense.id) {
-      previewFieldAmount.value = value;
+      previewFieldAmount.value = display;
     }
     updateUI();
     return true;
@@ -2072,6 +2370,10 @@ function createExpenseCard(expense, insertIndex = null) {
     const index = card.querySelector(".index-num").textContent;
     openImagePreview(expense, `憑證 #${index}`);
   });
+  imageBox.addEventListener("contextmenu", (event) => {
+    const index = card.querySelector(".index-num").textContent;
+    showImageSaveMenu(event, expense.image, buildVoucherImageFilenameBase(index));
+  });
 
   const dateInput = card.querySelector(".field-date");
   dateInput.value = expense.date;
@@ -2099,13 +2401,11 @@ function createExpenseCard(expense, insertIndex = null) {
   });
 
   const amountInput = card.querySelector(".field-amount");
-  amountInput.value = expense.amount || "";
+  amountInput.value = getAmountInputDisplay(expense);
   updateAmountCurrencyLabelInContainer(card, getExpenseAmountCurrency(expense));
   bindAmountCurrencyToggle(card, () => expense);
-  amountInput.addEventListener("input", (e) => {
-    expense.amount = e.target.value;
-    delete expense.amount_formula;
-    updateUI();
+  bindAmountFieldInput(amountInput, () => expense, {
+    afterChange: () => updateUI(),
   });
 
   const contentInput = card.querySelector(".field-content");
@@ -2260,6 +2560,8 @@ async function filesFromClipboardApi() {
 }
 
 async function pasteImagesFromClipboard() {
+  cancelClipboardPasteOffer();
+
   if (!isClipboardReadAvailable()) {
     startAwaitingButtonPaste();
     return;
@@ -2283,6 +2585,130 @@ async function pasteImagesFromClipboard() {
     showToast("剪貼簿沒有圖片", true);
   }
 }
+
+function clearClipboardPasteOfferAttrs() {
+  toast.removeAttribute("role");
+  toast.removeAttribute("tabindex");
+  toast.removeAttribute("aria-label");
+}
+
+function cancelClipboardPasteOffer() {
+  if (!clipboardPasteOfferActive) {
+    clearClipboardPasteOfferTimer();
+    clearClipboardPasteOfferAttrs();
+    return;
+  }
+  clipboardPasteOfferActive = false;
+  clearClipboardPasteOfferTimer();
+  clearClipboardPasteOfferAttrs();
+  if (toast.classList.contains("offer")) {
+    hideToast();
+  }
+}
+
+function isBlockingOverlayOpen() {
+  return (
+    !excelPreview.classList.contains("hidden") ||
+    !pdfPreview.classList.contains("hidden") ||
+    !comparePreview.classList.contains("hidden") ||
+    !imagePreview.classList.contains("hidden")
+  );
+}
+
+async function canQuietlyReadClipboard() {
+  if (!isClipboardReadAvailable()) return false;
+  try {
+    const status = await navigator.permissions.query({ name: "clipboard-read" });
+    // prompt 時無使用者手勢不會跳出授權窗，失敗就靜默略過
+    return status.state !== "denied";
+  } catch {
+    // 部分瀏覽器不支援此 permission；改為嘗試靜默讀取
+    return true;
+  }
+}
+
+async function clipboardHasImageQuietly() {
+  if (!(await canQuietlyReadClipboard())) return false;
+  try {
+    const items = await navigator.clipboard.read();
+    return items.some((item) => item.types.some((type) => type.startsWith("image/")));
+  } catch {
+    return false;
+  }
+}
+
+function showClipboardPasteOffer() {
+  clearTimeout(showToast.timer);
+  clearTimeout(showToast.hideTimer);
+  clearClipboardPasteOfferTimer();
+
+  clipboardPasteOfferActive = true;
+  toast.textContent = "偵測到剪貼簿圖片，按 Enter 或點此貼上";
+  toast.classList.remove("hidden", "is-hiding", "error", "warning");
+  toast.classList.add("offer");
+  toast.setAttribute("role", "button");
+  toast.setAttribute("tabindex", "0");
+  toast.setAttribute("aria-label", "貼上剪貼簿圖片");
+
+  clipboardPasteOfferTimer = window.setTimeout(() => {
+    cancelClipboardPasteOffer();
+  }, CLIPBOARD_OFFER_DURATION_MS);
+}
+
+async function confirmClipboardPasteOffer() {
+  if (!clipboardPasteOfferActive) return;
+  clipboardPasteOfferActive = false;
+  clearClipboardPasteOfferTimer();
+  clearClipboardPasteOfferAttrs();
+  if (toast.classList.contains("offer")) {
+    hideToast();
+  }
+  await pasteImagesFromClipboard();
+}
+
+toast.addEventListener("click", () => {
+  if (!clipboardPasteOfferActive || !toast.classList.contains("offer")) return;
+  confirmClipboardPasteOffer();
+});
+
+async function maybeOfferClipboardPasteAfterFocus() {
+  const checkId = ++clipboardOfferCheckId;
+  if (clipboardPasteOfferActive || awaitingButtonPaste) return;
+  if (isBlockingOverlayOpen()) return;
+  if (document.activeElement?.closest("input, textarea, select, [contenteditable='true']")) return;
+
+  const hasImage = await clipboardHasImageQuietly();
+  if (checkId !== clipboardOfferCheckId) return;
+  if (!hasImage) return;
+  if (isBlockingOverlayOpen()) return;
+
+  showClipboardPasteOffer();
+}
+
+function notePageLostFocus() {
+  pageLostFocusAt = Date.now();
+}
+
+function handlePageRegainedFocus() {
+  if (!pageLostFocusAt) return;
+  const awayMs = Date.now() - pageLostFocusAt;
+  pageLostFocusAt = 0;
+  if (awayMs < CLIPBOARD_OFFER_MIN_AWAY_MS || awayMs > CLIPBOARD_OFFER_MAX_AWAY_MS) return;
+
+  window.setTimeout(() => {
+    maybeOfferClipboardPasteAfterFocus();
+  }, 250);
+}
+
+window.addEventListener("blur", notePageLostFocus);
+window.addEventListener("focus", handlePageRegainedFocus);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    notePageLostFocus();
+    return;
+  }
+  handlePageRegainedFocus();
+});
 
 function isDraftFile(file) {
   if (isImageFile(file)) return false;
@@ -2456,48 +2882,88 @@ function showDropInsertIndicator(insertIndex) {
 function hideDropInsertIndicator() {
   pendingDropInsertIndex = null;
   expensesSection?.classList.remove("file-drag-active");
-  expenseList.classList.remove("is-file-dragover");
-  emptyState.classList.remove("drop-target-active");
+  expenseList?.classList.remove("is-file-dragover");
+  emptyState?.classList.remove("drop-target-active");
   dropInsertIndicator?.classList.add("hidden");
 }
 
-function initExpenseSectionFileDrop() {
-  if (!expensesSection) return;
+function isPointInElement(element, clientX, clientY) {
+  if (!element) return false;
+  const rect = element.getBoundingClientRect();
+  return (
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom
+  );
+}
 
-  expensesSection.addEventListener("dragenter", (event) => {
+function clearPageFileDragVisuals() {
+  hideDropInsertIndicator();
+  dropzone?.classList.remove("dragover");
+  document.body.classList.remove("file-drag-active");
+}
+
+function updatePageFileDragVisuals(clientX, clientY) {
+  document.body.classList.add("file-drag-active");
+
+  if (isPointInElement(expensesSection, clientX, clientY)) {
+    dropzone?.classList.remove("dragover");
+    const insertIndex = computeInsertIndexFromPointer(clientX, clientY);
+    showDropInsertIndicator(insertIndex);
+    return;
+  }
+
+  hideDropInsertIndicator();
+  dropzone?.classList.toggle("dragover", isPointInElement(dropzone, clientX, clientY));
+}
+
+function initPageFileDrop() {
+  let fileDragDepth = 0;
+
+  document.addEventListener("dragenter", (event) => {
     if (!isFileDragEvent(event) || isExpenseSortDragActive()) return;
     event.preventDefault();
+    fileDragDepth += 1;
+    document.body.classList.add("file-drag-active");
   });
 
-  expensesSection.addEventListener("dragover", (event) => {
+  document.addEventListener("dragover", (event) => {
     if (!isFileDragEvent(event) || isExpenseSortDragActive()) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-
-    const insertIndex = computeInsertIndexFromPointer(event.clientX, event.clientY);
-    showDropInsertIndicator(insertIndex);
+    updatePageFileDragVisuals(event.clientX, event.clientY);
   });
 
-  expensesSection.addEventListener("dragleave", (event) => {
+  document.addEventListener("dragleave", (event) => {
     if (!isFileDragEvent(event)) return;
-    if (expensesSection.contains(event.relatedTarget)) return;
-    hideDropInsertIndicator();
+    fileDragDepth = Math.max(0, fileDragDepth - 1);
+    if (fileDragDepth === 0) {
+      clearPageFileDragVisuals();
+    }
   });
 
-  expensesSection.addEventListener("drop", async (event) => {
+  document.addEventListener("drop", async (event) => {
     if (!isFileDragEvent(event)) return;
     event.preventDefault();
 
-    const insertIndex =
-      pendingDropInsertIndex ?? computeInsertIndexFromPointer(event.clientX, event.clientY);
-    hideDropInsertIndicator();
+    const overExpenses = isPointInElement(expensesSection, event.clientX, event.clientY);
+    const insertIndex = overExpenses
+      ? pendingDropInsertIndex ?? computeInsertIndexFromPointer(event.clientX, event.clientY)
+      : null;
+
+    fileDragDepth = 0;
+    clearPageFileDragVisuals();
 
     const files = [...event.dataTransfer.files];
     const hasDraft = files.some(isDraftFile);
-    await handleDroppedFiles(files, hasDraft ? null : insertIndex);
+    await handleDroppedFiles(files, hasDraft || !overExpenses ? null : insertIndex);
   });
 
-  document.addEventListener("dragend", hideDropInsertIndicator);
+  document.addEventListener("dragend", () => {
+    fileDragDepth = 0;
+    clearPageFileDragVisuals();
+  });
 }
 
 function getMissingContentIndices() {
@@ -2522,8 +2988,11 @@ function validateExpenses() {
       showToast(`第 ${i + 1} 筆缺少日期`, true);
       return false;
     }
-    if (!isValidExpenseAmount(item.amount)) {
-      showToast(`第 ${i + 1} 筆金額格式不正確`, true);
+    const amountError = getAmountValidationMessage(
+      item.amount_formula || item.amount
+    );
+    if (amountError) {
+      showToast(`第 ${i + 1} 筆${amountError}`, true);
       return false;
     }
   }
@@ -2854,26 +3323,7 @@ function revokeBlobUrl(url) {
 }
 
 async function fetchPdfBlob() {
-  const payload = JSON.stringify(buildPayload());
-  const requestInit = {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: payload,
-  };
-
-  let response = await fetch(`${API_BASE}/api/preview/pdf`, requestInit);
-
-  // 舊版後端可能尚未部署 preview 端點，改走 export 端點（內容相同）
-  if (response.status === 404) {
-    response = await fetch(`${API_BASE}/api/export/pdf`, requestInit);
-  }
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => null);
-    throw new Error(formatApiError(errorBody?.detail, response.status));
-  }
-
-  return response.blob();
+  return generateExpensePdf(buildPayload().expenses);
 }
 
 function setPdfPreviewLoading(isLoading) {
@@ -2900,11 +3350,7 @@ async function openPdfPreview() {
     setPdfPreviewLoading(false);
   } catch (error) {
     closePdfPreview();
-    const message =
-      error.message === "Failed to fetch" || error.name === "TypeError"
-        ? `無法連接後端。${BACKEND_HINT}`
-        : error.message || "PDF 預覽失敗";
-    showToast(message, true);
+    showToast(error.message || "PDF 預覽失敗", true);
   } finally {
     updateUI();
   }
@@ -3064,11 +3510,7 @@ async function openComparePreview() {
   } catch (error) {
     if (requestId !== comparePreviewRequestId) return;
     closeComparePreview();
-    const message =
-      error.message === "Failed to fetch" || error.name === "TypeError"
-        ? `無法連接後端。${BACKEND_HINT}`
-        : error.message || "對比預覽失敗";
-    showToast(message, true);
+    showToast(error.message || "對比預覽失敗", true);
   } finally {
     if (requestId === comparePreviewRequestId || comparePreview.classList.contains("hidden")) {
       updateUI();
@@ -3086,7 +3528,103 @@ function closeComparePreview() {
   document.body.style.overflow = "";
 }
 
-async function downloadExport(endpoint) {
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+let imageSaveTarget = null;
+
+function buildVoucherImageFilenameBase(index) {
+  const num = String(index || 1).padStart(2, "0");
+  return `憑證-${num}`;
+}
+
+function hideImageSaveMenu() {
+  if (!imageSaveMenu) return;
+  imageSaveMenu.classList.add("hidden");
+  imageSaveMenu.hidden = true;
+  imageSaveTarget = null;
+}
+
+function showImageSaveMenu(event, dataUrl, filenameBase) {
+  if (!imageSaveMenu || !dataUrl) return;
+  event.preventDefault();
+  event.stopPropagation();
+
+  imageSaveTarget = { dataUrl, filenameBase: filenameBase || "憑證" };
+  imageSaveMenu.classList.remove("hidden");
+  imageSaveMenu.hidden = false;
+
+  const padding = 8;
+  const menuWidth = imageSaveMenu.offsetWidth;
+  const menuHeight = imageSaveMenu.offsetHeight;
+  let x = event.clientX;
+  let y = event.clientY;
+  if (x + menuWidth > window.innerWidth - padding) {
+    x = window.innerWidth - menuWidth - padding;
+  }
+  if (y + menuHeight > window.innerHeight - padding) {
+    y = window.innerHeight - menuHeight - padding;
+  }
+  imageSaveMenu.style.left = `${Math.max(padding, x)}px`;
+  imageSaveMenu.style.top = `${Math.max(padding, y)}px`;
+}
+
+function convertDataUrlToImageBlob(dataUrl, format) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth || image.width;
+      canvas.height = image.naturalHeight || image.height;
+      if (!canvas.width || !canvas.height) {
+        reject(new Error("無法讀取憑證圖片"));
+        return;
+      }
+      const ctx = canvas.getContext("2d");
+      if (format === "jpg") {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(image, 0, 0);
+      const mimeType = format === "png" ? "image/png" : "image/jpeg";
+      const quality = format === "jpg" ? 0.95 : undefined;
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error("無法產生圖檔"));
+          return;
+        }
+        resolve(blob);
+      }, mimeType, quality);
+    };
+    image.onerror = () => reject(new Error("無法讀取憑證圖片"));
+    image.src = dataUrl;
+  });
+}
+
+async function saveVoucherImageAs(format) {
+  if (!imageSaveTarget?.dataUrl) return;
+  const { dataUrl, filenameBase } = imageSaveTarget;
+  hideImageSaveMenu();
+  try {
+    const blob = await convertDataUrlToImageBlob(dataUrl, format);
+    const extension = format === "png" ? "png" : "jpg";
+    const filename = `${filenameBase}.${extension}`;
+    triggerDownload(blob, filename);
+    showToast(`已儲存 ${filename}`);
+  } catch (error) {
+    showToast(error.message || "儲存失敗", true);
+  }
+}
+
+async function downloadExport(kind) {
   if (!validateExpenses()) return;
 
   const missingContent = getMissingContentIndices();
@@ -3095,29 +3633,24 @@ async function downloadExport(endpoint) {
   buttons.forEach((btn) => (btn.disabled = true));
 
   try {
-    const response = await fetch(`${API_BASE}${endpoint}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildPayload()),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => null);
-      const message = formatApiError(errorBody?.detail, response.status);
-      throw new Error(message);
+    const payload = buildPayload();
+    let blob;
+    let extension;
+    if (kind === "excel") {
+      blob = await generateExpenseWorkbook(payload);
+      extension = "xlsx";
+    } else if (kind === "pdf") {
+      blob = await generateExpensePdf(payload.expenses);
+      extension = "pdf";
+    } else if (kind === "word") {
+      blob = await generateExpenseWord(payload.expenses);
+      extension = "docx";
+    } else {
+      throw new Error("不支援的匯出格式");
     }
 
-    const blob = await response.blob();
-    const disposition = response.headers.get("Content-Disposition") || "";
-    const match = disposition.match(/filename="(.+)"/);
-    const filename = match ? match[1] : "expense-export";
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
+    const filename = buildReportFilename(payload.expenses[0].date, payload.employee_name, extension);
+    triggerDownload(blob, filename);
 
     if (missingContent.length) {
       showToast(
@@ -3129,11 +3662,7 @@ async function downloadExport(endpoint) {
       showToast("匯出成功");
     }
   } catch (error) {
-    const message =
-      error.message === "Failed to fetch" || error.name === "TypeError"
-        ? `無法連接後端。${BACKEND_HINT}`
-        : error.message || "匯出失敗";
-    showToast(message, true);
+    showToast(error.message || "匯出失敗", true);
   } finally {
     updateUI();
   }
@@ -3180,21 +3709,6 @@ function bindPasteImageButton(btn) {
 bindPasteImageButton(pasteImageBtn);
 bindPasteImageButton(pasteImageFloatBtn);
 
-dropzone.addEventListener("dragover", (e) => {
-  e.preventDefault();
-  dropzone.classList.add("dragover");
-});
-
-dropzone.addEventListener("dragleave", () => {
-  dropzone.classList.remove("dragover");
-});
-
-dropzone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  dropzone.classList.remove("dragover");
-  handleDroppedFiles(e.dataTransfer.files);
-});
-
 fileInput.addEventListener("change", async (e) => {
   const added = await addFiles(e.target.files);
   if (!added) {
@@ -3212,9 +3726,9 @@ pdfPreviewClose.addEventListener("click", closePdfPreview);
 pdfPreviewBackdrop.addEventListener("click", closePdfPreview);
 comparePreviewClose.addEventListener("click", closeComparePreview);
 comparePreviewBackdrop.addEventListener("click", closeComparePreview);
-exportExcel.addEventListener("click", () => downloadExport("/api/export/excel"));
-exportPdf.addEventListener("click", () => downloadExport("/api/export/pdf"));
-exportWord.addEventListener("click", () => downloadExport("/api/export/word"));
+exportExcel.addEventListener("click", () => downloadExport("excel"));
+exportPdf.addEventListener("click", () => downloadExport("pdf"));
+exportWord.addEventListener("click", () => downloadExport("word"));
 saveDraftBtn.addEventListener("click", saveDraft);
 clearDraftBtn.addEventListener("click", clearDraft);
 layoutToggleGroup?.addEventListener("click", (event) => {
@@ -3244,9 +3758,39 @@ draftInput.addEventListener("change", async (e) => {
 
 imagePreviewClose.addEventListener("click", closeImagePreview);
 imagePreviewBackdrop.addEventListener("click", closeImagePreview);
+imagePreviewStageWrap.addEventListener("wheel", handlePreviewZoomWheel, { passive: false });
+imagePreviewStageWrap.addEventListener("mousedown", handlePreviewPanStart);
+imagePreviewStageWrap.addEventListener("auxclick", handlePreviewMiddleClick);
+imagePreviewStageWrap.addEventListener("contextmenu", (event) => {
+  if (!previewExpense?.image) return;
+  const match = imagePreviewCaption.textContent?.match(/#(\d+)/);
+  const fallbackIndex = expenses.findIndex((item) => item.id === previewExpense.id) + 1;
+  const index = match?.[1] || (fallbackIndex > 0 ? fallbackIndex : 1);
+  showImageSaveMenu(event, previewExpense.image, buildVoucherImageFilenameBase(index));
+});
+imageSaveMenu?.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-format]");
+  if (!item) return;
+  event.preventDefault();
+  saveVoucherImageAs(item.dataset.format);
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!imageSaveMenu || imageSaveMenu.hidden) return;
+  if (imageSaveMenu.contains(event.target)) return;
+  hideImageSaveMenu();
+});
+window.addEventListener("resize", hideImageSaveMenu);
+window.addEventListener("scroll", hideImageSaveMenu, true);
+document.addEventListener("mousemove", handlePreviewPanMove);
+document.addEventListener("mouseup", handlePreviewPanEnd);
+window.addEventListener("blur", stopPreviewPan);
 runOcrBtn.addEventListener("click", runOcrOnPreview);
 clearOcrBtn.addEventListener("click", clearOcrCache);
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && imageSaveMenu && !imageSaveMenu.hidden) {
+    hideImageSaveMenu();
+    return;
+  }
   if (e.key === "Escape" && !excelPreview.classList.contains("hidden")) {
     closeExcelPreview();
     return;
@@ -3261,6 +3805,18 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && !imagePreview.classList.contains("hidden")) {
     closeImagePreview();
+    return;
+  }
+  if (e.key === "Escape" && clipboardPasteOfferActive) {
+    cancelClipboardPasteOffer();
+    return;
+  }
+
+  if (e.key === "Enter" && clipboardPasteOfferActive) {
+    if (e.target.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (e.isComposing) return;
+    e.preventDefault();
+    confirmClipboardPasteOffer();
     return;
   }
 
@@ -3283,12 +3839,12 @@ backToTopBtn?.addEventListener("click", () => {
 
 window.addEventListener("scroll", updateBackToTopVisibility, { passive: true });
 
-checkBackend();
+checkExportLibraries();
 initTheme();
 initExpenseSearch();
 initPreviewFormBindings();
 initExpenseListSortable();
-initExpenseSectionFileDrop();
+initPageFileDrop();
 loadLayoutPreference();
 updateSectionDesc();
 updateBackToTopVisibility();
