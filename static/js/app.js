@@ -42,6 +42,7 @@ const comparePreviewPanels = document.getElementById("comparePreviewPanels");
 const comparePreviewClose = document.getElementById("comparePreviewClose");
 const comparePreviewBackdrop = document.getElementById("comparePreviewBackdrop");
 const saveDraftBtn = document.getElementById("saveDraft");
+const saveDraftToFileBtn = document.getElementById("saveDraftToFile");
 const loadDraftBtn = document.getElementById("loadDraft");
 const clearDraftBtn = document.getElementById("clearDraft");
 const layoutToggleGroup = document.getElementById("layoutToggleGroup");
@@ -77,6 +78,12 @@ const backToTopBtn = document.getElementById("backToTop");
 const template = document.getElementById("expenseCardTemplate");
 
 const DRAFT_VERSION = 1;
+const supportsFileSystemAccess =
+  typeof window.showOpenFilePicker === "function" && typeof window.showSaveFilePicker === "function";
+const DRAFT_PICKER_TYPES = [
+  { description: "Expensio 草稿", accept: { "application/json": [".json"] } },
+];
+let draftFileHandle = null;
 
 const CATEGORY_KEYWORDS = [
   { category: "Transportation", keywords: ["計程車", "高鐵", "台鐵", "捷運", "停車", "taxi", "uber", "交通", "加油", "油資", "客運", "巴士", "mrt", "台灣高鐵", "停車費", "e tag", "etag"] },
@@ -468,6 +475,7 @@ function updateUI() {
   exportWord.disabled = !hasItems;
   saveDraftBtn.disabled = !hasItems;
   clearDraftBtn.disabled = !hasItems;
+  updateDraftFileUI();
   sortByDateBtn.disabled = count < 2 || isTableViewMode();
   sortByAmountBtn.disabled = count < 2 || isTableViewMode();
   sortByDateBtn.classList.toggle("hidden", isTableViewMode());
@@ -2719,7 +2727,15 @@ function isImageFile(file) {
   return file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name);
 }
 
-async function handleDroppedFiles(fileList, insertIndex = null) {
+function collectDroppedFileHandles(dataTransfer) {
+  if (!supportsFileSystemAccess) return Promise.resolve([]);
+  const pending = [...(dataTransfer?.items || [])]
+    .filter((item) => item.kind === "file" && typeof item.getAsFileSystemHandle === "function")
+    .map((item) => item.getAsFileSystemHandle().catch(() => null));
+  return Promise.all(pending);
+}
+
+async function handleDroppedFiles(fileList, insertIndex = null, handlesPromise = null) {
   const files = Array.from(fileList);
   const draftFiles = files.filter(isDraftFile);
   const imageFiles = files.filter((file) => !isDraftFile(file) && isImageFile(file));
@@ -2730,7 +2746,10 @@ async function handleDroppedFiles(fileList, insertIndex = null) {
   }
 
   if (draftFiles.length === 1) {
-    await loadDraftFile(draftFiles[0]);
+    const handles = (await handlesPromise) || [];
+    const draftHandle =
+      handles.find((handle) => handle?.kind === "file" && handle.name === draftFiles[0].name) || null;
+    await loadDraftFile(draftFiles[0], draftHandle);
     if (imageFiles.length) {
       await addFiles(imageFiles, insertIndex);
     }
@@ -2955,9 +2974,11 @@ function initPageFileDrop() {
     fileDragDepth = 0;
     clearPageFileDragVisuals();
 
+    // DataTransfer items are only readable synchronously within the drop event.
+    const handlesPromise = collectDroppedFileHandles(event.dataTransfer);
     const files = [...event.dataTransfer.files];
     const hasDraft = files.some(isDraftFile);
-    await handleDroppedFiles(files, hasDraft || !overExpenses ? null : insertIndex);
+    await handleDroppedFiles(files, hasDraft || !overExpenses ? null : insertIndex, handlesPromise);
   });
 
   document.addEventListener("dragend", () => {
@@ -3040,20 +3061,82 @@ function buildDraft() {
   };
 }
 
-function saveDraft() {
+function buildDraftFilename() {
+  const dateLabel = new Date().toISOString().slice(0, 10);
+  const namePart = sanitizeFilename(employeeName.value.trim());
+  return namePart
+    ? `Expensio Draft - ${namePart} - ${dateLabel}.expensio.json`
+    : `Expensio Draft - ${dateLabel}.expensio.json`;
+}
+
+function setDraftFileHandle(handle) {
+  draftFileHandle = handle || null;
+  updateDraftFileUI();
+}
+
+function updateDraftFileUI() {
+  const hasHandle = Boolean(draftFileHandle);
+  saveDraftToFileBtn.hidden = !hasHandle;
+  saveDraftToFileBtn.disabled = !hasHandle || !expenses.length;
+  saveDraftToFileBtn.title = hasHandle ? `覆寫儲存至 ${draftFileHandle.name}（Ctrl+S）` : "";
+}
+
+async function writeDraftToHandle(handle) {
+  const options = { mode: "readwrite" };
+  if (typeof handle.queryPermission === "function" && (await handle.queryPermission(options)) !== "granted") {
+    if ((await handle.requestPermission(options)) !== "granted") {
+      throw new Error("未取得檔案寫入權限");
+    }
+  }
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(buildDraft(), null, 2));
+  await writable.close();
+}
+
+async function saveDraftToFile() {
+  if (!expenses.length) {
+    showToast("沒有可儲存的資料", true);
+    return;
+  }
+  if (!draftFileHandle) {
+    await saveDraft();
+    return;
+  }
+
+  try {
+    await writeDraftToHandle(draftFileHandle);
+  } catch (error) {
+    if (error?.name === "AbortError") return;
+    showToast(`儲存失敗：${error?.message || error}`, true);
+    return;
+  }
+  showToast(`已儲存至 ${draftFileHandle.name}（${expenses.length} 筆）`);
+}
+
+async function saveDraft() {
   if (!expenses.length) {
     showToast("沒有可儲存的資料", true);
     return;
   }
 
-  const draft = buildDraft();
-  const blob = new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" });
-  const dateLabel = new Date().toISOString().slice(0, 10);
-  const namePart = sanitizeFilename(draft.employee_name);
-  const filename = namePart
-    ? `Expensio Draft - ${namePart} - ${dateLabel}.expensio.json`
-    : `Expensio Draft - ${dateLabel}.expensio.json`;
+  const filename = buildDraftFilename();
 
+  if (supportsFileSystemAccess) {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: filename, types: DRAFT_PICKER_TYPES });
+      await writeDraftToHandle(handle);
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      showToast(`儲存失敗：${error?.message || error}`, true);
+      return;
+    }
+    setDraftFileHandle(handle);
+    showToast(`草稿已儲存至 ${handle.name}（${expenses.length} 筆）`);
+    return;
+  }
+
+  const blob = new Blob([JSON.stringify(buildDraft(), null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -3136,6 +3219,7 @@ function clearDraft() {
   expenseList.innerHTML = "";
   idCounter = 0;
   employeeName.value = "";
+  draftFileHandle = null;
   activeSortColumn = null;
   updateSortButtonsUI();
   closeImagePreview();
@@ -3144,7 +3228,26 @@ function clearDraft() {
   showToast("已清除草稿");
 }
 
-async function loadDraftFile(file) {
+async function openDraftFromPicker() {
+  if (!supportsFileSystemAccess) {
+    draftInput.click();
+    return;
+  }
+
+  let handle;
+  let file;
+  try {
+    [handle] = await window.showOpenFilePicker({ types: DRAFT_PICKER_TYPES, multiple: false });
+    file = await handle.getFile();
+  } catch (error) {
+    if (error?.name === "AbortError") return;
+    showToast(error?.message || "無法開啟草稿檔", true);
+    return;
+  }
+  await loadDraftFile(file, handle);
+}
+
+async function loadDraftFile(file, handle = null) {
   let data;
   try {
     data = JSON.parse(await file.text());
@@ -3161,6 +3264,7 @@ async function loadDraftFile(file) {
     if (!confirmed) return;
   }
 
+  draftFileHandle = handle;
   restoreDraft(data);
   showToast(`已載入草稿（${data.expenses.length} 筆）`);
 }
@@ -3730,6 +3834,7 @@ exportExcel.addEventListener("click", () => downloadExport("excel"));
 exportPdf.addEventListener("click", () => downloadExport("pdf"));
 exportWord.addEventListener("click", () => downloadExport("word"));
 saveDraftBtn.addEventListener("click", saveDraft);
+saveDraftToFileBtn.addEventListener("click", saveDraftToFile);
 clearDraftBtn.addEventListener("click", clearDraft);
 layoutToggleGroup?.addEventListener("click", (event) => {
   const btn = event.target.closest(".toggle-btn");
@@ -3749,7 +3854,7 @@ layoutToggleGroup?.addEventListener("click", (event) => {
 });
 sortByDateBtn.addEventListener("click", sortExpensesByDate);
 sortByAmountBtn.addEventListener("click", sortExpensesByAmount);
-loadDraftBtn.addEventListener("click", () => draftInput.click());
+loadDraftBtn.addEventListener("click", openDraftFromPicker);
 draftInput.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (file) await loadDraftFile(file);
@@ -3817,6 +3922,13 @@ document.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     e.preventDefault();
     confirmClipboardPasteOffer();
+    return;
+  }
+
+  const isSave = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !e.shiftKey && !e.altKey;
+  if (isSave) {
+    e.preventDefault();
+    if (expenses.length) saveDraftToFile();
     return;
   }
 

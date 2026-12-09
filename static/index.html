@@ -15,7 +15,7 @@
       } catch (e) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <div class="app">
@@ -52,6 +52,7 @@
           <div class="draft-actions">
             <input type="file" id="draftInput" accept=".expensio.json,.json,application/json" hidden>
             <button type="button" class="btn btn-secondary btn-sm" id="loadDraft">載入草稿</button>
+            <button type="button" class="btn btn-primary btn-sm" id="saveDraftToFile" disabled hidden>儲存草稿</button>
             <button type="button" class="btn btn-secondary btn-sm" id="saveDraft" disabled>另存草稿</button>
             <button type="button" class="btn btn-danger btn-sm" id="clearDraft" disabled>清除草稿</button>
           </div>
@@ -375,6 +376,6 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="vendor/pdfjs/pdf.min.js?v=1"></script>
   <script src="js/export.js?v=4"></script>
-  <script src="js/app.js?v=13"></script>
+  <script src="js/app.js?v=14"></script>
 </body>
 </html>

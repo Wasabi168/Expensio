@@ -208,6 +208,10 @@ body {
   gap: 0.5rem;
 }
 
+.draft-actions .btn[hidden] {
+  display: none;
+}
+
 .main {
   flex: 1;
   max-width: 1200px;
