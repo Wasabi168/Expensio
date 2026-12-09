@@ -137,8 +137,10 @@ function Resolve-WebFile([string]$root, [string]$absolutePath) {
     if ($path -eq "/" -or $path -eq "/index.html") {
         return (Join-Path $root "index.html")
     }
-    if (-not $path.StartsWith("/static/")) { return $null }
-    $relative = ($path.Substring(8) -replace "/", [IO.Path]::DirectorySeparatorChar).TrimStart("\")
+    if ($path.StartsWith("/static/")) {
+        $path = $path.Substring(7)
+    }
+    $relative = ($path.TrimStart("/") -replace "/", [IO.Path]::DirectorySeparatorChar).TrimStart("\")
     if ([string]::IsNullOrWhiteSpace($relative)) { return $null }
     $base = [IO.Path]::GetFullPath($root)
     if (-not $base.EndsWith("\")) { $base += "\" }

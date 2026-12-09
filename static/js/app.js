@@ -3403,7 +3403,7 @@ async function renderComparePdf(blob) {
   if (typeof pdfjsLib === "undefined") {
     throw new Error("PDF 預覽元件載入失敗");
   }
-  pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js";
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.js";
 
   if (comparePdfRenderTask) {
     comparePdfRenderTask.cancel();

@@ -16,14 +16,13 @@ class Handler(SimpleHTTPRequestHandler):
         if clean in ("/", "/index.html"):
             return os.path.join(static, "index.html")
 
-        prefix = "/static/"
-        if clean.startswith(prefix):
-            rel = os.path.normpath(clean[len(prefix):].lstrip("/")).replace("/", os.sep)
-            if rel.startswith("..") or os.path.isabs(rel):
-                return os.path.join(static, "__missing__")
-            return os.path.join(static, rel)
-
-        return os.path.join(static, "__missing__")
+        # Accept /static/... (legacy) and root-relative paths used by Pages.
+        if clean.startswith("/static/"):
+            clean = clean[len("/static"):]
+        rel = os.path.normpath(clean.lstrip("/")).replace("/", os.sep)
+        if rel.startswith("..") or os.path.isabs(rel):
+            return os.path.join(static, "__missing__")
+        return os.path.join(static, rel)
 
     def log_message(self, fmt, *args):
         if sys.stderr is None:
